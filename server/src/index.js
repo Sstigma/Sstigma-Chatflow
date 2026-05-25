@@ -23,6 +23,8 @@ const allowedOrigins = [
   process.env.CLIENT_URL || 'http://localhost:5173',
   'http://localhost:3000',
   'http://localhost:19006', // Expo web
+  'https://sstigma-chatflow.web.app',
+  'https://sstigma-chatflow.firebaseapp.com',
 ];
 
 app.use(cors({
@@ -60,6 +62,14 @@ app.use('/api/upload', uploadRoutes);
 // Health check
 app.get('/health', (req, res) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
+});
+
+app.get('/__version', (req, res) => {
+  res.json({
+    app: 'chatflow-server',
+    routes: ['/api/auth', '/api/rooms', '/api/messages', '/api/upload'],
+    deployedAt: process.env.RAILWAY_DEPLOYMENT_ID || 'local',
+  });
 });
 
 // ─── ERROR HANDLER ────────────────────────────────────────────────────────────
