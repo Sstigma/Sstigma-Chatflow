@@ -1,0 +1,29 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Chat media uploads
+    match /chat-media/{roomId}/{fileName} {
+      // Allow read if authenticated (URL is public anyway after makePublic())
+      allow read: if request.auth != null;
+
+      // Allow write only from authenticated users
+      // File size limit: 25MB, allowed types only
+      allow write: if request.auth != null
+        && request.resource.size < 25 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/.*') ||
+          request.resource.contentType.matches('video/.*') ||
+          request.resource.contentType == 'application/pdf' ||
+          request.resource.contentType == 'text/plain' ||
+          request.resource.contentType.matches('application/.*document.*')
+        );
+    }
+
+    // Deny everything else by default
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
