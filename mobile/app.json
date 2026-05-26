@@ -32,7 +32,8 @@
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.CAMERA",
         "android.permission.READ_MEDIA_IMAGES",
-        "android.permission.READ_MEDIA_VIDEO"
+        "android.permission.READ_MEDIA_VIDEO",
+        "android.permission.DETECT_SCREEN_CAPTURE"
       ]
     },
     "web": {
@@ -42,11 +43,23 @@
     "plugins": [
       [
         "expo-image-picker",
-        { "photosPermission": "ChatFlow needs photo access to share images." }
+        {
+          "photosPermission": "ChatFlow needs photo access to share images."
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "ChatFlow needs access to save images to your Photos.",
+          "savePhotosPermission": "ChatFlow needs permission to save images to your Photos.",
+          "isAccessMediaLocationEnabled": true
+        }
       ]
     ],
     "extra": {
-      "eas": { "projectId": "your-eas-project-id" }
+      "eas": {
+        "projectId": "your-eas-project-id"
+      }
     }
   }
 }

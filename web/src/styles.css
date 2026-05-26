@@ -661,48 +661,54 @@ body,
   margin-bottom: 2px;
 }
 
+/* 
+ * The wrapper div constrains max-width at the row level.
+ * The bubble inside is just a plain block that fills this wrapper.
+ * This is how WhatsApp Web actually works.
+ */
+.msg-row > div {
+  max-width: min(520px, 68%);
+  min-width: 0;
+}
+
 .msg-bubble {
-  /*
-   * inline-block: text + emoji flow horizontally, wrap at max-width like WhatsApp.
-   * overflow-wrap handles long URLs. word-break is intentionally NOT set —
-   * it causes browsers to split emoji codepoints vertically.
-   */
-  display: inline-block;
-  vertical-align: bottom;
-  width: auto;
-  max-width: min(75ch, 68%);
+  display: block;
+  /* width is set by content, capped by the parent wrapper above */
+  width: fit-content;
+  /* min-width wide enough for the timestamp to never wrap */
+  min-width: 80px;
   padding: 10px 14px;
   border-radius: 18px;
   font-size: 14px;
-  line-height: 1.6;
-  overflow-wrap: break-word;
+  line-height: 1.5;
   position: relative;
+  /* overflow-wrap only — no word-break, which fragments emoji */
+  overflow-wrap: break-word;
+}
+
+/* own bubble pushes to the right side of its wrapper */
+.msg-row.own .msg-bubble {
+  margin-left: auto;
+  text-align: left;
 }
 
 .msg-bubble > span {
-  display: inline;
+  display: block;
   white-space: pre-wrap;
   overflow-wrap: break-word;
-  /* No word-break here — it fragments emoji sequences into vertical stacks */
-  word-break: normal;
+  /* explicitly no word-break — it splits emoji codepoints into vertical stacks */
 }
 
-/* Pure-emoji messages get a larger font size, like iMessage / WhatsApp */
+/* Pure-emoji messages: bigger font like iMessage / WhatsApp */
 .msg-bubble.emoji-only > span {
   font-size: 32px;
-  line-height: 1.2;
+  line-height: 1.3;
 }
 
-/* Time stamp sits on its own line below the text */
+/* Timestamp on its own line, always right-aligned, never wraps */
 .msg-bubble .msg-time {
   display: block;
-}
-
-/* own messages: the container aligns bubble to the right */
-.msg-row.own > div {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  white-space: nowrap;
 }
 
 .msg-bubble.other {
@@ -736,6 +742,8 @@ body,
   color: rgba(255, 255, 255, 0.5);
   text-align: right;
   margin-top: 4px;
+  /* Prevent timestamp from collapsing — it sets the min-width of the bubble */
+  white-space: nowrap;
 }
 
 .msg-bubble.other .msg-time {
@@ -1060,6 +1068,72 @@ body,
   justify-content: center;
   z-index: 100;
   backdrop-filter: blur(4px);
+}
+
+/* ─── Lightbox ────────────────────────────────────────────────────────────── */
+.lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.85);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 200;
+  backdrop-filter: blur(8px);
+  animation: fadeIn 0.15s ease;
+  cursor: zoom-out;
+}
+
+.lightbox-img {
+  max-width: 90vw;
+  max-height: 90vh;
+  border-radius: 12px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+  object-fit: contain;
+  animation: lightboxZoom 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+  cursor: default;
+}
+
+@keyframes lightboxZoom {
+  from {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.lightbox-close {
+  position: fixed;
+  top: 20px;
+  right: 24px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: white;
+  font-size: 20px;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background 0.15s;
+  z-index: 201;
+}
+.lightbox-close:hover {
+  background: rgba(255, 255, 255, 0.25);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .modal {

@@ -46,6 +46,7 @@ export default function ChatPage() {
   const [searchResults, setSearchResults] = useState([]);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(!roomId);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState(null);
   const [emojiSearch, setEmojiSearch] = useState("");
   const [emojiTab, setEmojiTab] = useState(0);
 
@@ -1237,7 +1238,9 @@ export default function ChatPage() {
       {/* ════════════════════ SIDEBAR ════════════════════ */}
       <div className={`sidebar ${mobileSidebarOpen ? "" : "hidden-mobile"}`}>
         <div className="sidebar-header">
-          <div className="sidebar-logo">💬 ChatFlow</div>
+          <div className="sidebar-logo">
+            💬 Chat<span className="dot">Flow</span>
+          </div>
           <div className="sidebar-actions">
             <button
               className="icon-btn"
@@ -1471,9 +1474,8 @@ export default function ChatPage() {
                           {msg.mediaUrl && msg.mediaType === "image" && (
                             <div
                               className="msg-media"
-                              onClick={() =>
-                                window.open(msg.mediaUrl, "_blank")
-                              }
+                              onClick={() => setLightboxUrl(msg.mediaUrl)}
+                              style={{ cursor: "zoom-in" }}
                             >
                               <img
                                 src={msg.mediaUrl}
@@ -1541,6 +1543,27 @@ export default function ChatPage() {
           </div>
 
           {/* Upload preview */}
+          {/* ── Lightbox ───────────────────────────────────────────────── */}
+          {lightboxUrl && (
+            <div
+              className="lightbox-overlay"
+              onClick={() => setLightboxUrl(null)}
+            >
+              <button
+                className="lightbox-close"
+                onClick={() => setLightboxUrl(null)}
+              >
+                ✕
+              </button>
+              <img
+                className="lightbox-img"
+                src={lightboxUrl}
+                alt="Full size"
+                onClick={(e) => e.stopPropagation()}
+              />
+            </div>
+          )}
+
           {uploadFile && (
             <div className="upload-preview">
               {uploadFile.type.startsWith("image/") ? (
