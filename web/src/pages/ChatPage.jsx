@@ -47,6 +47,8 @@ export default function ChatPage() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(!roomId);
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState(null);
+  const [showProfile, setShowProfile] = useState(false);
+  const [confirmAction, setConfirmAction] = useState(null); // { type: 'clear'|'delete', label, fn }
   const [emojiSearch, setEmojiSearch] = useState("");
   const [emojiTab, setEmojiTab] = useState(0);
 
@@ -287,7 +289,10 @@ export default function ChatPage() {
     if (!room) return "";
     if (room.type === "group") return room.name;
     const otherId = room.members?.find((id) => id !== user.uid);
-    return room.memberInfo?.[otherId]?.displayName || "Unknown";
+    const info = room.memberInfo?.[otherId];
+    if (!info) return "Unknown";
+    // Show @username if available, otherwise fall back to displayName
+    return info.username ? `@${info.username}` : info.displayName || "Unknown";
   };
 
   const getRoomAvatar = (room) => {
@@ -342,6 +347,67 @@ export default function ChatPage() {
         /\p{Emoji_Presentation}|\p{Extended_Pictographic}/u.test(s),
       )
     );
+  };
+
+  // Extract media, links and docs from all messages
+  const getMediaItems = () =>
+    messages.filter((m) => m.mediaUrl && m.mediaType === "image");
+  const getVideoItems = () =>
+    messages.filter((m) => m.mediaUrl && m.mediaType === "video");
+  const getDocItems = () =>
+    messages.filter((m) => m.mediaUrl && m.mediaType === "file");
+  const getLinkItems = () => {
+    const urlRegex = /https?:\/\/[^\s]+/g;
+    const links = [];
+    messages.forEach((m) => {
+      if (m.text) {
+        const found = m.text.match(urlRegex);
+        if (found) links.push(...found);
+      }
+    });
+    return [...new Set(links)];
+  };
+
+  // Clear chat handler
+  const handleClearChat = () => {
+    setConfirmAction({
+      type: "clear",
+      label: "Clear Chat",
+      description:
+        "All messages will be permanently deleted. The conversation will remain.",
+      btnLabel: "Clear All Messages",
+      fn: async () => {
+        await authFetch(`${API}/api/messages/${roomId}/clear`, {
+          method: "DELETE",
+        });
+        setMessages([]);
+        setRooms((prev) =>
+          prev.map((r) => (r.id === roomId ? { ...r, lastMessage: null } : r)),
+        );
+        setConfirmAction(null);
+        setShowProfile(false);
+      },
+    });
+  };
+
+  // Delete room handler
+  const handleDeleteRoom = () => {
+    setConfirmAction({
+      type: "delete",
+      label: "Delete Chat",
+      description:
+        "The entire conversation and all messages will be permanently deleted and cannot be recovered.",
+      btnLabel: "Delete Conversation",
+      fn: async () => {
+        await authFetch(`${API}/api/messages/${roomId}/room`, {
+          method: "DELETE",
+        });
+        setRooms((prev) => prev.filter((r) => r.id !== roomId));
+        setConfirmAction(null);
+        setShowProfile(false);
+        navigate("/");
+      },
+    });
   };
 
   // Emoji picker data
@@ -1335,6 +1401,17 @@ export default function ChatPage() {
             <div className="sidebar-user-name">
               {user.displayName || user.email}
             </div>
+            {user.username && (
+              <div
+                style={{
+                  fontSize: 11,
+                  color: "var(--text-muted)",
+                  marginTop: 1,
+                }}
+              >
+                @{user.username}
+              </div>
+            )}
             <div className="sidebar-user-status">
               {isConnected ? "Online" : "Connecting…"}
             </div>
@@ -1360,7 +1437,12 @@ export default function ChatPage() {
         <div className="chat-area">
           {/* Header */}
           <div className="chat-header">
-            <div className="chat-header-info">
+            <div
+              className="chat-header-info"
+              style={{ cursor: "pointer" }}
+              onClick={() => currentRoom && setShowProfile(true)}
+              title="View profile"
+            >
               <button
                 className="icon-btn"
                 style={{ display: "none" }}
@@ -1543,6 +1625,226 @@ export default function ChatPage() {
           </div>
 
           {/* Upload preview */}
+          {/* ── Contact Profile Panel ──────────────────────────────────── */}
+          {showProfile &&
+            currentRoom &&
+            (() => {
+              const otherId =
+                currentRoom.type !== "group"
+                  ? currentRoom.members?.find((id) => id !== user.uid)
+                  : null;
+              const info = otherId ? currentRoom.memberInfo?.[otherId] : null;
+              const name = getRoomName(currentRoom);
+              const avatar = getRoomAvatar(currentRoom);
+              const isOnline = currentRoomOnline;
+              const images = getMediaItems();
+              const videos = getVideoItems();
+              const docs = getDocItems();
+              const links = getLinkItems();
+
+              return (
+                <div
+                  className="profile-panel-overlay"
+                  onClick={(e) =>
+                    e.target === e.currentTarget && setShowProfile(false)
+                  }
+                >
+                  <div className="profile-panel">
+                    {/* Header */}
+                    <div className="profile-panel-header">
+                      <h3>Contact Info</h3>
+                      <button
+                        className="icon-btn"
+                        onClick={() => setShowProfile(false)}
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    {/* Avatar + name */}
+                    <div className="profile-panel-hero">
+                      <div
+                        className="profile-panel-avatar"
+                        onClick={() => avatar && setLightboxUrl(avatar)}
+                        title={avatar ? "Click to enlarge" : ""}
+                      >
+                        {avatar ? (
+                          <img src={avatar} alt={name} />
+                        ) : (
+                          <div className="avatar-fallback-lg">
+                            {getInitials(name)}
+                          </div>
+                        )}
+                      </div>
+                      <div className="profile-panel-name">{name}</div>
+                      <div
+                        className={
+                          isOnline
+                            ? "profile-panel-online"
+                            : "profile-panel-offline"
+                        }
+                      >
+                        {isOnline ? "● Online" : "Offline"}
+                      </div>
+                    </div>
+
+                    {/* Info */}
+                    <div className="profile-panel-section">
+                      <h4>Details</h4>
+                      {info?.username && (
+                        <div className="profile-info-row">
+                          <span style={{ fontSize: 16 }}>👤</span>
+                          <div>
+                            <div className="profile-info-label">Username</div>
+                            <div>@{info.username}</div>
+                          </div>
+                        </div>
+                      )}
+                      {otherId && (
+                        <div className="profile-info-row">
+                          <span style={{ fontSize: 16 }}>✉️</span>
+                          <div>
+                            <div className="profile-info-label">Email</div>
+                            <div>
+                              {currentRoom.memberInfo?.[otherId]?.email ||
+                                messages.find((m) => m.senderId === otherId)
+                                  ?.senderEmail ||
+                                "—"}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Media */}
+                    <div className="profile-panel-section">
+                      <h4>Media ({images.length + videos.length})</h4>
+                      {images.length === 0 && videos.length === 0 ? (
+                        <p className="empty-media">No media shared yet</p>
+                      ) : (
+                        <div className="media-grid">
+                          {images.map((m, i) => (
+                            <div
+                              key={i}
+                              className="media-thumb"
+                              onClick={() => setLightboxUrl(m.mediaUrl)}
+                            >
+                              <img src={m.mediaUrl} alt="" loading="lazy" />
+                            </div>
+                          ))}
+                          {videos.map((m, i) => (
+                            <div
+                              key={i}
+                              className="media-thumb-video"
+                              onClick={() => window.open(m.mediaUrl, "_blank")}
+                            >
+                              ▶️
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Docs */}
+                    <div className="profile-panel-section">
+                      <h4>Documents ({docs.length})</h4>
+                      {docs.length === 0 ? (
+                        <p className="empty-media">No documents shared yet</p>
+                      ) : (
+                        docs.map((m, i) => (
+                          <a
+                            key={i}
+                            className="doc-item"
+                            href={m.mediaUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            <span>📎</span>
+                            <span>{m.filename || "Document"}</span>
+                          </a>
+                        ))
+                      )}
+                    </div>
+
+                    {/* Links */}
+                    <div className="profile-panel-section">
+                      <h4>Links ({links.length})</h4>
+                      {links.length === 0 ? (
+                        <p className="empty-media">No links shared yet</p>
+                      ) : (
+                        links.map((link, i) => (
+                          <a
+                            key={i}
+                            className="link-item"
+                            href={link}
+                            target="_blank"
+                            rel="noreferrer"
+                          >
+                            {link}
+                          </a>
+                        ))
+                      )}
+                    </div>
+
+                    {/* Danger zone */}
+                    <div className="profile-danger-zone">
+                      <button
+                        className="btn-danger-outline"
+                        onClick={handleClearChat}
+                      >
+                        🗑 Clear Chat
+                      </button>
+                      <button className="btn-danger" onClick={handleDeleteRoom}>
+                        🗑 Delete Conversation
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+          {/* ── Confirm Modal ───────────────────────────────────────────────── */}
+          {confirmAction && (
+            <div
+              className="modal-overlay"
+              onClick={(e) =>
+                e.target === e.currentTarget && setConfirmAction(null)
+              }
+            >
+              <div className="modal">
+                <h2>{confirmAction.label}</h2>
+                <p
+                  style={{
+                    color: "var(--text-secondary)",
+                    fontSize: 14,
+                    lineHeight: 1.6,
+                  }}
+                >
+                  {confirmAction.description}
+                </p>
+                <div className="modal-actions">
+                  <button
+                    className="btn-secondary"
+                    onClick={() => setConfirmAction(null)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className={
+                      confirmAction.type === "delete"
+                        ? "btn-danger"
+                        : "btn-danger-outline"
+                    }
+                    style={{ flex: 1, padding: 11 }}
+                    onClick={confirmAction.fn}
+                  >
+                    {confirmAction.btnLabel}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* ── Lightbox ───────────────────────────────────────────────── */}
           {lightboxUrl && (
             <div
@@ -1688,11 +1990,11 @@ export default function ChatPage() {
             <h2>✏️ New Conversation</h2>
 
             <div className="form-group">
-              <label>Search by email or username</label>
+              <label>Search by @username or email</label>
               <div style={{ display: "flex", gap: 8 }}>
                 <input
-                  type="email"
-                  placeholder="email or @username"
+                  type="text"
+                  placeholder="@username or email"
                   value={searchEmail}
                   onChange={(e) => setSearchEmail(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && searchUsers()}
@@ -1772,7 +2074,7 @@ export default function ChatPage() {
                   marginTop: 12,
                 }}
               >
-                No users found. Try a full email or @username.
+                No users found. Try an exact @username or full email address.
               </p>
             )}
 

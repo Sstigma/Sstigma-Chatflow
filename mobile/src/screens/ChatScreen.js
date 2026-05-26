@@ -108,11 +108,26 @@ export default function ChatScreen({ route, navigation }) {
   const flatListRef = useRef(null);
   const typingTimerRef = useRef(null);
 
-  // Update header with online status
+  // Update header — tap to open profile
   useEffect(() => {
+    const { room } = route.params;
     navigation.setOptions({
       headerTitle: () => (
-        <View style={{ alignItems: "center" }}>
+        <TouchableOpacity
+          onPress={() =>
+            navigation.navigate("Profile", {
+              room: route.params.room || {
+                id: roomId,
+                members: [user.uid, otherUserId],
+                memberInfo: {},
+              },
+              currentUserId: user.uid,
+              messages,
+              isOnline: isOtherOnline,
+            })
+          }
+          style={{ alignItems: "center" }}
+        >
           <Text style={{ color: "#e8e8f4", fontSize: 16, fontWeight: "700" }}>
             {roomName}
           </Text>
@@ -123,12 +138,14 @@ export default function ChatScreen({ route, navigation }) {
               marginTop: 1,
             }}
           >
-            {isOtherOnline ? "● Online" : "Offline"}
+            {isOtherOnline
+              ? "● Online · tap for info"
+              : "Offline · tap for info"}
           </Text>
-        </View>
+        </TouchableOpacity>
       ),
     });
-  }, [isOtherOnline, roomName]);
+  }, [isOtherOnline, roomName, messages]);
 
   const authFetch = useCallback(
     async (url, opts = {}) => {

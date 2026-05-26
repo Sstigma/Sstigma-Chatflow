@@ -139,7 +139,9 @@ export default function RoomsScreen({ navigation }) {
   const getRoomName = (room) => {
     if (room.type === "group") return room.name;
     const otherId = room.members?.find((id) => id !== user.uid);
-    return room.memberInfo?.[otherId]?.displayName || "Unknown";
+    const info = room.memberInfo?.[otherId];
+    if (!info) return "Unknown";
+    return info.username ? `@${info.username}` : info.displayName || "Unknown";
   };
 
   const isRoomOnline = (room) => {
@@ -247,7 +249,7 @@ export default function RoomsScreen({ navigation }) {
             <View style={styles.searchRow}>
               <TextInput
                 style={styles.searchInput}
-                placeholder="Search by email or @username…"
+                placeholder="@username or email…"
                 placeholderTextColor="#5a5a80"
                 value={searchEmail}
                 onChangeText={setSearchEmail}
@@ -284,9 +286,13 @@ export default function RoomsScreen({ navigation }) {
                   </Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.resultName}>{u.displayName}</Text>
+                  <Text style={styles.resultName}>
+                    {u.username ? `@${u.username}` : u.displayName}
+                  </Text>
                   <Text style={styles.resultEmail}>
-                    {u.username ? `@${u.username}  ·  ` : ""}
+                    {u.username && u.displayName !== u.email
+                      ? `${u.displayName}  ·  `
+                      : ""}
                     {u.email}
                   </Text>
                 </View>
