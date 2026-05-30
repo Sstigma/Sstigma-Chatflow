@@ -85,6 +85,7 @@ export default function ProfileScreen({ route, navigation }) {
               await authFetch(`${API_URL}/api/messages/${room.id}/clear`, {
                 method: "DELETE",
               });
+              // ChatScreen receives chat:cleared socket event and wipes messages instantly
               Alert.alert("Done", "Chat cleared.");
               navigation.goBack();
             } catch {
@@ -110,8 +111,7 @@ export default function ProfileScreen({ route, navigation }) {
               await authFetch(`${API_URL}/api/messages/${room.id}/room`, {
                 method: "DELETE",
               });
-              // Go all the way back to the rooms list
-              navigation.popToTop();
+              // ChatScreen receives room:deleted socket event and calls popToTop instantly
             } catch {
               Alert.alert("Error", "Failed to delete conversation.");
             }

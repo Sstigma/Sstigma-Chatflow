@@ -9,6 +9,8 @@ import {
   Modal,
   Alert,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { useAuth } from "../context/AuthContext";
 import { useSocket } from "../context/SocketContext";
@@ -32,6 +34,14 @@ export default function RoomsScreen({ navigation }) {
   const [rooms, setRooms] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
+  const [showMenu, setShowMenu] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [settingsForm, setSettingsForm] = useState({
+    username: "",
+    displayName: "",
+  });
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [settingsError, setSettingsError] = useState("");
   const [searchEmail, setSearchEmail] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
@@ -150,6 +160,48 @@ export default function RoomsScreen({ navigation }) {
     return onlineUsers.includes(otherId);
   };
 
+  const openSettings = () => {
+    setSettingsForm({
+      username: user.username || "",
+      displayName: user.displayName || "",
+    });
+    setSettingsError("");
+    setShowMenu(false);
+    setShowSettings(true);
+  };
+
+  const saveSettings = async () => {
+    const uname = settingsForm.username.trim().toLowerCase().replace(/^@/, "");
+    const dname = settingsForm.displayName.trim();
+    if (!uname || uname.length < 3 || !/^[a-z0-9_]+$/.test(uname)) {
+      setSettingsError(
+        "Username must be 3+ characters: letters, numbers, underscores only.",
+      );
+      return;
+    }
+    setSettingsSaving(true);
+    setSettingsError("");
+    try {
+      const token = await getToken();
+      const res = await fetch(`${API_URL}/api/auth/update-profile`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ username: uname, displayName: dname }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to save");
+      Alert.alert("Saved!", "Your profile has been updated.");
+      setShowSettings(false);
+    } catch (err) {
+      setSettingsError(err.message);
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
   const renderRoom = ({ item }) => (
     <TouchableOpacity
       style={styles.roomItem}
@@ -213,8 +265,11 @@ export default function RoomsScreen({ navigation }) {
           >
             <Text style={styles.iconBtnText}>✏️</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.iconBtn} onPress={logout}>
-            <Text style={styles.iconBtnText}>🚪</Text>
+          <TouchableOpacity
+            style={styles.iconBtn}
+            onPress={() => setShowMenu(true)}
+          >
+            <Text style={styles.iconBtnText}>☰</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -239,6 +294,138 @@ export default function RoomsScreen({ navigation }) {
           }
         />
       )}
+
+      {/* ── Hamburger Menu Bottom Sheet ────────────────────────────── */}
+      <Modal
+        visible={showMenu}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowMenu(false)}
+      >
+        <TouchableOpacity
+          style={styles.menuOverlay}
+          activeOpacity={1}
+          onPress={() => setShowMenu(false)}
+        >
+          <TouchableOpacity
+            activeOpacity={1}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.menuSheet}>
+              <View style={styles.menuHandle} />
+              <Text style={styles.menuTitle}>Menu</Text>
+
+              <TouchableOpacity style={styles.menuItem} onPress={openSettings}>
+                <Text style={styles.menuItemIcon}>⚙️</Text>
+                <View>
+                  <Text style={styles.menuItemLabel}>Settings</Text>
+                  <Text style={styles.menuItemSub}>
+                    Update username & display name
+                  </Text>
+                </View>
+              </TouchableOpacity>
+
+              <View style={styles.menuDivider} />
+
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => {
+                  setShowMenu(false);
+                  logout();
+                }}
+              >
+                <Text style={styles.menuItemIcon}>🚪</Text>
+                <View>
+                  <Text style={[styles.menuItemLabel, { color: "#ef4444" }]}>
+                    Sign Out
+                  </Text>
+                  <Text style={styles.menuItemSub}>
+                    Log out of your account
+                  </Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+
+      {/* ── Settings Modal ────────────────────────────────────────── */}
+      <Modal
+        visible={showSettings}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setShowSettings(false)}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
+          style={{ flex: 1 }}
+        >
+          <TouchableOpacity
+            style={styles.menuOverlay}
+            activeOpacity={1}
+            onPress={() => setShowSettings(false)}
+          >
+            <TouchableOpacity
+              activeOpacity={1}
+              onPress={(e) => e.stopPropagation()}
+            >
+              <View style={[styles.menuSheet, { paddingBottom: 40 }]}>
+                <View style={styles.menuHandle} />
+                <Text style={styles.menuTitle}>⚙️ Settings</Text>
+
+                <Text style={styles.settingsLabel}>Display Name</Text>
+                <TextInput
+                  style={styles.settingsInput}
+                  value={settingsForm.displayName}
+                  onChangeText={(v) =>
+                    setSettingsForm((f) => ({ ...f, displayName: v }))
+                  }
+                  placeholder="Your name"
+                  placeholderTextColor="#5a5a80"
+                />
+
+                <Text style={styles.settingsLabel}>Username</Text>
+                <View style={{ position: "relative" }}>
+                  <Text style={styles.atSign}>@</Text>
+                  <TextInput
+                    style={[styles.settingsInput, { paddingLeft: 28 }]}
+                    value={settingsForm.username}
+                    onChangeText={(v) =>
+                      setSettingsForm((f) => ({
+                        ...f,
+                        username: v.replace(/^@/, ""),
+                      }))
+                    }
+                    placeholder="username"
+                    placeholderTextColor="#5a5a80"
+                    autoCapitalize="none"
+                  />
+                </View>
+                <Text style={styles.settingsHint}>
+                  Letters, numbers, underscores. Min 3 characters.
+                </Text>
+
+                {!!settingsError && (
+                  <Text style={styles.settingsError}>{settingsError}</Text>
+                )}
+
+                <TouchableOpacity
+                  style={[
+                    styles.settingsSaveBtn,
+                    settingsSaving && { opacity: 0.6 },
+                  ]}
+                  onPress={saveSettings}
+                  disabled={settingsSaving}
+                >
+                  <Text style={styles.settingsSaveBtnText}>
+                    {settingsSaving ? "Saving…" : "Save Changes"}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </KeyboardAvoidingView>
+      </Modal>
 
       {/* New Chat Modal */}
       <Modal visible={showModal} animationType="slide" transparent>
@@ -474,4 +661,81 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   cancelBtnText: { color: "#9090b8", fontWeight: "600", fontSize: 15 },
+
+  // ── Hamburger menu bottom sheet ────────────────────────────────────
+  menuOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.6)",
+    justifyContent: "flex-end",
+  },
+  menuSheet: {
+    backgroundColor: "#1a1a2e",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 20,
+    paddingBottom: Platform.OS === "ios" ? 40 : 28,
+  },
+  menuHandle: {
+    width: 40,
+    height: 4,
+    backgroundColor: "#3a3a5c",
+    borderRadius: 2,
+    alignSelf: "center",
+    marginBottom: 20,
+  },
+  menuTitle: {
+    color: "#e8e8f4",
+    fontSize: 16,
+    fontWeight: "700",
+    marginBottom: 16,
+  },
+  menuItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 4,
+  },
+  menuItemIcon: { fontSize: 22, width: 30, textAlign: "center" },
+  menuItemLabel: { color: "#e8e8f4", fontSize: 15, fontWeight: "600" },
+  menuItemSub: { color: "#5a5a80", fontSize: 12, marginTop: 2 },
+  menuDivider: { height: 1, backgroundColor: "#252540", marginVertical: 4 },
+
+  // ── Settings form ──────────────────────────────────────────────────
+  settingsLabel: {
+    color: "#9090b8",
+    fontSize: 11,
+    fontWeight: "700",
+    textTransform: "uppercase",
+    letterSpacing: 0.8,
+    marginTop: 18,
+    marginBottom: 6,
+  },
+  settingsInput: {
+    backgroundColor: "#111122",
+    borderWidth: 1,
+    borderColor: "#2e2e50",
+    borderRadius: 10,
+    padding: 12,
+    color: "#e8e8f4",
+    fontSize: 15,
+  },
+  atSign: {
+    position: "absolute",
+    left: 12,
+    top: 13,
+    color: "#5a5a80",
+    fontSize: 15,
+    zIndex: 1,
+  },
+  settingsHint: { color: "#5a5a80", fontSize: 11, marginTop: 5 },
+  settingsError: { color: "#ef4444", fontSize: 13, marginTop: 10 },
+  settingsSaveBtn: {
+    backgroundColor: "#6c63ff",
+    borderRadius: 12,
+    padding: 14,
+    alignItems: "center",
+    marginTop: 24,
+  },
+  settingsSaveBtnText: { color: "#fff", fontWeight: "700", fontSize: 15 },
 });

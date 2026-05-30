@@ -31,6 +31,8 @@ export default function ChatPage() {
     onMessage,
     onTyping,
     onMessageDeleted,
+    onChatCleared,
+    onRoomDeleted,
   } = useSocket();
   const navigate = useNavigate();
 
@@ -48,7 +50,17 @@ export default function ChatPage() {
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState(null);
   const [showProfile, setShowProfile] = useState(false);
-  const [confirmAction, setConfirmAction] = useState(null); // { type: 'clear'|'delete', label, fn }
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const [showUserMenu, setShowUserMenu] = useState(false);
+  const menuPosRef = useRef({ bottom: 60, left: 8 });
+  const menuBtnRef = useRef(null);
+  const [settingsForm, setSettingsForm] = useState({
+    username: "",
+    displayName: "",
+  });
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [settingsError, setSettingsError] = useState(""); // { type: 'clear'|'delete', label, fn }
   const [emojiSearch, setEmojiSearch] = useState("");
   const [emojiTab, setEmojiTab] = useState(0);
 
@@ -152,10 +164,29 @@ export default function ChatPage() {
       );
     });
 
+    const unsubCleared = onChatCleared(({ roomId: rid }) => {
+      if (rid !== roomId) return;
+      // Instantly wipe messages and reset room preview
+      setMessages([]);
+      setRooms((prev) =>
+        prev.map((r) => (r.id === rid ? { ...r, lastMessage: null } : r)),
+      );
+    });
+
+    const unsubRoomDeleted = onRoomDeleted(({ roomId: rid }) => {
+      if (rid !== roomId) return;
+      // Instantly remove room from sidebar and navigate away
+      setRooms((prev) => prev.filter((r) => r.id !== rid));
+      setCurrentRoom(null);
+      navigate("/");
+    });
+
     return () => {
       unsubMsg();
       unsubTyping();
       unsubDeleted();
+      unsubCleared();
+      unsubRoomDeleted();
     };
   }, [roomId, user.uid]);
 
@@ -380,10 +411,7 @@ export default function ChatPage() {
         await authFetch(`${API}/api/messages/${roomId}/clear`, {
           method: "DELETE",
         });
-        setMessages([]);
-        setRooms((prev) =>
-          prev.map((r) => (r.id === roomId ? { ...r, lastMessage: null } : r)),
-        );
+        // State is updated via socket event chat:cleared — no manual update needed
         setConfirmAction(null);
         setShowProfile(false);
       },
@@ -402,12 +430,55 @@ export default function ChatPage() {
         await authFetch(`${API}/api/messages/${roomId}/room`, {
           method: "DELETE",
         });
-        setRooms((prev) => prev.filter((r) => r.id !== roomId));
+        // State is updated via socket event room:deleted — no manual update needed
         setConfirmAction(null);
         setShowProfile(false);
-        navigate("/");
       },
     });
+  };
+
+  const openSettings = () => {
+    setSettingsForm({
+      username: user.username || "",
+      displayName: user.displayName || "",
+    });
+    setSettingsError("");
+    setShowSettings(true);
+  };
+
+  const saveSettings = async () => {
+    const uname = settingsForm.username.trim().toLowerCase().replace(/^@/, "");
+    const dname = settingsForm.displayName.trim();
+    if (!uname) {
+      setSettingsError("Username cannot be empty.");
+      return;
+    }
+    if (uname.length < 3) {
+      setSettingsError("Username must be at least 3 characters.");
+      return;
+    }
+    if (!/^[a-z0-9_]+$/.test(uname)) {
+      setSettingsError(
+        "Username can only contain letters, numbers, and underscores.",
+      );
+      return;
+    }
+    setSettingsSaving(true);
+    setSettingsError("");
+    try {
+      const res = await authFetch(`${API}/api/auth/update-profile`, {
+        method: "PATCH",
+        body: JSON.stringify({ username: uname, displayName: dname }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to save");
+      // Reload page so AuthContext picks up new profile
+      window.location.reload();
+    } catch (err) {
+      setSettingsError(err.message);
+    } finally {
+      setSettingsSaving(false);
+    }
   };
 
   // Emoji picker data
@@ -1315,9 +1386,6 @@ export default function ChatPage() {
             >
               ✏️
             </button>
-            <button className="icon-btn" title="Sign Out" onClick={logout}>
-              🚪
-            </button>
           </div>
         </div>
 
@@ -1415,6 +1483,23 @@ export default function ChatPage() {
             <div className="sidebar-user-status">
               {isConnected ? "Online" : "Connecting…"}
             </div>
+          </div>
+          <div style={{ position: "relative", flexShrink: 0 }}>
+            <button
+              className="icon-btn"
+              title="Menu"
+              onClick={(e) => {
+                // Read position synchronously before any setState
+                const rect = e.currentTarget.getBoundingClientRect();
+                menuPosRef.current = {
+                  bottom: window.innerHeight - rect.top + 8,
+                  left: rect.left,
+                };
+                setShowUserMenu((v) => !v);
+              }}
+            >
+              ⚙️
+            </button>
           </div>
         </div>
       </div>
@@ -1839,6 +1924,136 @@ export default function ChatPage() {
                     onClick={confirmAction.fn}
                   >
                     {confirmAction.btnLabel}
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ── User Menu Popover ─────────────────────────────────────────── */}
+          {showUserMenu && (
+            <>
+              {/* backdrop — z-index BELOW the popover so it doesn't eat clicks */}
+              <div
+                style={{ position: "fixed", inset: 0, zIndex: 198 }}
+                onClick={() => setShowUserMenu(false)}
+              />
+              {/* popover — z-index ABOVE backdrop */}
+              <div
+                className="user-menu-popover"
+                style={{
+                  position: "fixed",
+                  bottom: menuPosRef.current.bottom,
+                  left: menuPosRef.current.left,
+                  zIndex: 300,
+                }}
+              >
+                <div className="user-menu-header">
+                  <div className="user-menu-name">
+                    {user.displayName || user.email}
+                  </div>
+                  {user.username && (
+                    <div className="user-menu-username">@{user.username}</div>
+                  )}
+                  <div className="user-menu-email">{user.email}</div>
+                </div>
+                <div className="user-menu-divider" />
+                <button
+                  className="user-menu-item"
+                  onClick={() => {
+                    setShowUserMenu(false);
+                    openSettings();
+                  }}
+                >
+                  <span>👤</span> Edit Profile
+                </button>
+                <div className="user-menu-divider" />
+                <button
+                  className="user-menu-item user-menu-item-danger"
+                  onClick={() => {
+                    setShowUserMenu(false);
+                    logout();
+                  }}
+                >
+                  <span>🚪</span> Sign Out
+                </button>
+              </div>
+            </>
+          )}
+
+          {/* ── Settings Modal ─────────────────────────────────────────── */}
+          {showSettings && (
+            <div
+              className="modal-overlay"
+              onClick={(e) =>
+                e.target === e.currentTarget && setShowSettings(false)
+              }
+            >
+              <div className="modal">
+                <h2>⚙️ Settings</h2>
+
+                {/* Display Name */}
+                <div className="field-group">
+                  <label className="field-label">Display Name</label>
+                  <input
+                    className="input"
+                    type="text"
+                    placeholder="How others see your name"
+                    value={settingsForm.displayName}
+                    onChange={(e) =>
+                      setSettingsForm((f) => ({
+                        ...f,
+                        displayName: e.target.value,
+                      }))
+                    }
+                    autoComplete="off"
+                  />
+                </div>
+
+                {/* Username */}
+                <div className="field-group">
+                  <label className="field-label">Username</label>
+                  <div className="input-prefix-wrap">
+                    <span className="input-prefix">@</span>
+                    <input
+                      className="input"
+                      type="text"
+                      placeholder="username"
+                      value={settingsForm.username}
+                      onChange={(e) =>
+                        setSettingsForm((f) => ({
+                          ...f,
+                          username: e.target.value.replace(/^@/, ""),
+                        }))
+                      }
+                      autoComplete="off"
+                      autoCorrect="off"
+                      spellCheck={false}
+                    />
+                  </div>
+                  <p className="field-hint">
+                    Letters, numbers and underscores only · min 3 characters
+                  </p>
+                </div>
+
+                {settingsError && (
+                  <p className="field-error">⚠️ {settingsError}</p>
+                )}
+
+                <div className="modal-actions">
+                  <button
+                    className="btn-secondary"
+                    onClick={() => setShowSettings(false)}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    className="btn-primary"
+                    onClick={saveSettings}
+                    disabled={settingsSaving}
+                    style={{ opacity: settingsSaving ? 0.6 : 1 }}
+                  >
+                    {settingsSaving ? "Saving…" : "Save Changes"}
                   </button>
                 </div>
               </div>

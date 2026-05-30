@@ -56,6 +56,8 @@ export default function ChatScreen({ route, navigation }) {
     onNewMessage,
     onTypingUpdate,
     onMessageDeleted,
+    onChatCleared,
+    onRoomDeleted,
     onlineUsers,
   } = useSocket();
 
@@ -213,10 +215,22 @@ export default function ChatScreen({ route, navigation }) {
       );
     });
 
+    const unsubCleared = onChatCleared(({ roomId: rid }) => {
+      if (rid !== roomId) return;
+      setMessages([]);
+    });
+
+    const unsubRoomDeleted = onRoomDeleted(({ roomId: rid }) => {
+      if (rid !== roomId) return;
+      navigation.popToTop();
+    });
+
     return () => {
       unsubMsg();
       unsubTyping();
       unsubDeleted();
+      unsubCleared();
+      unsubRoomDeleted();
     };
   }, [roomId, user.uid]);
 
