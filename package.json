@@ -1,5 +1,18 @@
 {
-  "dependencies": {
-    "all": "^0.0.0"
+  "name": "chatflow",
+  "version": "1.0.0",
+  "description": "Full-stack real-time messaging app — React Native, Node.js, Firebase, WebSockets",
+  "private": true,
+  "scripts": {
+    "install:all": "npm install && npm install --prefix server && npm install --prefix web && npm install --prefix mobile",
+    "dev": "concurrently \"npm run dev:server\" \"npm run dev:web\" \"npm run dev:mobile\"",
+    "dev:server": "npm run dev --prefix server",
+    "dev:web": "npm run dev --prefix web",
+    "dev:mobile": "npm run start --prefix mobile",
+    "build:web": "npm run build --prefix web",
+    "build:server": "npm run build --prefix server"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
   }
 }
