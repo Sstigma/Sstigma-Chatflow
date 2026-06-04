@@ -19,8 +19,20 @@ const app = express();
 const server = http.createServer(app);
 
 // ─── CORS ────────────────────────────────────────────────────────────────────
+const configuredClientUrls = [
+  process.env.CLIENT_URL,
+  process.env.CLIENT_URLS,
+]
+  .filter(Boolean)
+  .flatMap((value) => value.split(","))
+  .map((value) => value.trim())
+  .filter(Boolean);
+
 const allowedOrigins = [
-  process.env.CLIENT_URL || "http://localhost:5173",
+  ...configuredClientUrls,
+  "https://sstigma-chatflow.web.app",
+  "https://sstigma-chatflow.firebaseapp.com",
+  "http://localhost:5173",
   "http://localhost:3000",
   "http://localhost:19006", // Expo web
 ];
