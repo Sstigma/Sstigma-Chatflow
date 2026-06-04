@@ -676,7 +676,7 @@ body,
 }
 
 .msg-bubble {
-  max-width: 100%;
+  max-width: min(100%, calc(50vw - 72px));
   width: fit-content;
   min-width: 64px;
   padding: 10px 14px;
