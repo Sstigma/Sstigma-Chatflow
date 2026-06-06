@@ -4,23 +4,29 @@ import { useAuth } from '../context/AuthContext';
 import toast from 'react-hot-toast';
 
 export default function LoginPage() {
-  const [tab, setTab] = useState('login');
-  const [email, setEmail] = useState('');
+  const [tab, setTab]           = useState('login');
+  const [email, setEmail]       = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [displayName, setDisplayName] = useState('');
+  const [username, setUsername] = useState('');
+  const [loading, setLoading]   = useState(false);
   const { login, register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
 
   const handleSubmit = async () => {
     if (!email || !password) return toast.error('Fill in all fields');
+    if (tab === 'register') {
+      if (!displayName.trim()) return toast.error('Enter your display name');
+      if (!username.trim()) return toast.error('Choose a username');
+      if (!/^[a-z0-9_]{3,20}$/.test(username.toLowerCase()))
+        return toast.error('Username: 3-20 chars, letters/numbers/underscores only');
+    }
     setLoading(true);
     try {
       if (tab === 'login') {
         await login(email, password);
       } else {
-        if (!name) return toast.error('Enter your name');
-        await register(email, password, name);
+        await register(email, password, displayName.trim(), username.trim().toLowerCase());
       }
       navigate('/');
     } catch (err) {
@@ -42,9 +48,7 @@ export default function LoginPage() {
     }
   };
 
-  const handleKey = (e) => {
-    if (e.key === 'Enter') handleSubmit();
-  };
+  const handleKey = (e) => { if (e.key === 'Enter') handleSubmit(); };
 
   return (
     <div className="login-page">
@@ -55,51 +59,44 @@ export default function LoginPage() {
         </div>
 
         <div className="login-tabs">
-          <button className={`login-tab ${tab === 'login' ? 'active' : ''}`} onClick={() => setTab('login')}>
-            Sign In
-          </button>
-          <button className={`login-tab ${tab === 'register' ? 'active' : ''}`} onClick={() => setTab('register')}>
-            Create Account
-          </button>
+          <button className={`login-tab ${tab === 'login' ? 'active' : ''}`} onClick={() => setTab('login')}>Sign In</button>
+          <button className={`login-tab ${tab === 'register' ? 'active' : ''}`} onClick={() => setTab('register')}>Create Account</button>
         </div>
 
         {tab === 'register' && (
-          <div className="form-group">
-            <label>Display Name</label>
-            <input
-              type="text"
-              placeholder="Your name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              onKeyDown={handleKey}
-            />
-          </div>
+          <>
+            <div className="form-group">
+              <label>Display Name</label>
+              <input type="text" placeholder="How others see you" value={displayName}
+                onChange={e => setDisplayName(e.target.value)} onKeyDown={handleKey} />
+            </div>
+            <div className="form-group">
+              <label>Username <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(cannot be changed later)</span></label>
+              <div style={{ position: 'relative' }}>
+                <span style={{ position: 'absolute', left: 14, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }}>@</span>
+                <input type="text" placeholder="username" value={username}
+                  onChange={e => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+                  onKeyDown={handleKey} style={{ paddingLeft: 28 }} autoComplete="off" autoCorrect="off" />
+              </div>
+              <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 5 }}>3–20 characters · letters, numbers, underscores</p>
+            </div>
+          </>
         )}
 
         <div className="form-group">
-          <label>Email</label>
-          <input
-            type="email"
-            placeholder="you@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            onKeyDown={handleKey}
-          />
+          <label>Email {tab === 'register' && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(cannot be changed later)</span>}</label>
+          <input type="email" placeholder="you@example.com" value={email}
+            onChange={e => setEmail(e.target.value)} onKeyDown={handleKey} />
         </div>
 
         <div className="form-group">
           <label>Password</label>
-          <input
-            type="password"
-            placeholder="••••••••"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            onKeyDown={handleKey}
-          />
+          <input type="password" placeholder="••••••••" value={password}
+            onChange={e => setPassword(e.target.value)} onKeyDown={handleKey} />
         </div>
 
         <button className="btn-primary" onClick={handleSubmit} disabled={loading}>
-          {loading ? 'Please wait...' : tab === 'login' ? 'Sign In' : 'Create Account'}
+          {loading ? 'Please wait…' : tab === 'login' ? 'Sign In' : 'Create Account'}
         </button>
 
         <div className="divider">or continue with</div>

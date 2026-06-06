@@ -1,112 +1,137 @@
 const express = require("express");
-const { getAuth, getDb } = require("../config/firebase");
+const { getDb } = require("../config/firebase");
 const { authenticate } = require("../middleware/auth");
 
 const router = express.Router();
 
-// Generate a unique username from displayName or email
-async function generateUsername(db, baseName) {
-  // Sanitize: lowercase, letters/numbers/underscores only, max 20 chars
-  const base =
-    baseName
+async function generateUsername(db, base) {
+  const clean =
+    (base || "user")
       .toLowerCase()
       .replace(/[^a-z0-9_]/g, "_")
       .replace(/_+/g, "_")
-      .replace(/^_|_$/g, "")
+      .replace(/^_|_$/, "")
       .slice(0, 20) || "user";
-
-  // Check if it's available
-  const existing = await db
+  const snap = await db
     .collection("users")
-    .where("username", "==", base)
+    .where("username", "==", clean)
     .limit(1)
     .get();
-  if (existing.empty) return base;
-
-  // Append random suffix until unique
+  if (snap.empty) return clean;
   for (let i = 0; i < 10; i++) {
-    const candidate = `${base.slice(0, 16)}_${Math.floor(Math.random() * 9000) + 1000}`;
-    const check = await db
+    const candidate = `${clean.slice(0, 15)}_${Math.floor(1000 + Math.random() * 9000)}`;
+    const s = await db
       .collection("users")
       .where("username", "==", candidate)
       .limit(1)
       .get();
-    if (check.empty) return candidate;
+    if (s.empty) return candidate;
   }
-  return `${base}_${Date.now()}`;
+  return `${clean}_${Date.now()}`;
 }
 
-// Register / sync user profile after Firebase Auth sign-in
+// POST /api/auth/sync — called on every login + after registration
 router.post("/sync", authenticate, async (req, res) => {
   try {
     const { uid, email, displayName, photoURL } = req.user;
     const db = getDb();
-
     const userRef = db.collection("users").doc(uid);
     const existing = await userRef.get();
 
-    // Use Firebase displayName if set, otherwise derive from email (before @)
-    const resolvedName =
-      displayName && displayName.trim()
-        ? displayName.trim()
-        : email.split("@")[0];
-
-    const userData = {
-      uid,
-      email,
-      displayName: resolvedName,
-      photoURL: photoURL || null,
-      updatedAt: new Date().toISOString(),
-    };
-
     if (!existing.exists) {
-      // First time: generate a unique username
-      const username = await generateUsername(db, resolvedName);
-      userData.username = username;
-      userData.createdAt = new Date().toISOString();
-      userData.status = "offline";
-    } else {
-      // Existing user: backfill username if missing
-      const existingData = existing.data();
-      if (!existingData.username) {
-        const username = await generateUsername(db, resolvedName);
-        userData.username = username;
+      // First time — create full profile
+      // username can be passed in body (from registration) or auto-generated
+      const requestedUsername =
+        req.body?.username
+          ?.trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9_]/g, "") || "";
+      let username;
+      if (requestedUsername && requestedUsername.length >= 3) {
+        // Check availability
+        const taken = await db
+          .collection("users")
+          .where("username", "==", requestedUsername)
+          .limit(1)
+          .get();
+        username = taken.empty
+          ? requestedUsername
+          : await generateUsername(db, requestedUsername);
+      } else {
+        username = await generateUsername(
+          db,
+          displayName || email.split("@")[0],
+        );
       }
+      const newUser = {
+        uid,
+        email,
+        displayName: displayName || email.split("@")[0],
+        username,
+        photoURL: photoURL || null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        status: "offline",
+      };
+      await userRef.set(newUser);
+      return res.json({ user: newUser });
     }
 
-    await userRef.set(userData, { merge: true });
-
-    // Return the full merged doc so client always has username
-    const updated = await userRef.get();
-    res.json({ user: updated.data() });
+    // Existing user — only update displayName/photoURL, NEVER username or email
+    const updates = {
+      displayName: displayName || existing.data().displayName,
+      photoURL: photoURL || existing.data().photoURL || null,
+      updatedAt: new Date().toISOString(),
+    };
+    await userRef.update(updates);
+    const updated = { ...existing.data(), ...updates };
+    res.json({ user: updated });
   } catch (err) {
     console.error("Sync error:", err);
     res.status(500).json({ error: "Failed to sync user" });
   }
 });
 
-// Get user profile
+// PATCH /api/auth/update-profile — only displayName allowed
+router.patch("/update-profile", authenticate, async (req, res) => {
+  try {
+    const { displayName } = req.body;
+    const { uid } = req.user;
+    if (!displayName || !displayName.trim()) {
+      return res.status(400).json({ error: "Display name cannot be empty" });
+    }
+    const db = getDb();
+    const updates = {
+      displayName: displayName.trim(),
+      updatedAt: new Date().toISOString(),
+    };
+    await db.collection("users").doc(uid).update(updates);
+    res.json({ success: true, user: updates });
+  } catch (err) {
+    console.error("Update profile error:", err);
+    res.status(500).json({ error: "Failed to update profile" });
+  }
+});
+
+// GET /api/auth/profile/:uid
 router.get("/profile/:uid", authenticate, async (req, res) => {
   try {
     const db = getDb();
-    const user = await db.collection("users").doc(req.params.uid).get();
-    if (!user.exists) return res.status(404).json({ error: "User not found" });
-    res.json(user.data());
+    const doc = await db.collection("users").doc(req.params.uid).get();
+    if (!doc.exists) return res.status(404).json({ error: "User not found" });
+    res.json(doc.data());
   } catch (err) {
     res.status(500).json({ error: "Failed to fetch profile" });
   }
 });
 
-// Search users by email OR username
+// GET /api/auth/search?q=
 router.get("/search", authenticate, async (req, res) => {
   try {
     const { q } = req.query;
     if (!q || q.trim().length < 1) return res.json([]);
-
     const db = getDb();
     const query = q.trim().toLowerCase();
-
-    // Run both searches in parallel
     const [emailSnap, usernameSnap] = await Promise.all([
       db
         .collection("users")
@@ -121,8 +146,6 @@ router.get("/search", authenticate, async (req, res) => {
         .limit(10)
         .get(),
     ]);
-
-    // Merge, deduplicate by uid, exclude self
     const seen = new Set();
     const users = [];
     [...emailSnap.docs, ...usernameSnap.docs].forEach((d) => {
@@ -132,49 +155,9 @@ router.get("/search", authenticate, async (req, res) => {
         users.push(data);
       }
     });
-
     res.json(users);
   } catch (err) {
-    console.error("Search error:", err);
     res.status(500).json({ error: "Search failed" });
-  }
-});
-
-// Update display name and username
-router.patch("/update-profile", authenticate, async (req, res) => {
-  try {
-    const { username, displayName } = req.body;
-    const { uid } = req.user;
-    const db = getDb();
-
-    // Validate username
-    const clean = (username || "").trim().toLowerCase();
-    if (!clean || clean.length < 3 || !/^[a-z0-9_]+$/.test(clean)) {
-      return res.status(400).json({ error: "Invalid username format" });
-    }
-
-    // Check uniqueness — exclude self
-    const existing = await db
-      .collection("users")
-      .where("username", "==", clean)
-      .limit(1)
-      .get();
-    if (!existing.empty && existing.docs[0].id !== uid) {
-      return res.status(409).json({ error: "Username is already taken" });
-    }
-
-    const updates = {
-      username: clean,
-      displayName: (displayName || "").trim() || clean,
-      updatedAt: new Date().toISOString(),
-    };
-
-    await db.collection("users").doc(uid).update(updates);
-
-    res.json({ success: true, user: updates });
-  } catch (err) {
-    console.error("Update profile error:", err);
-    res.status(500).json({ error: "Failed to update profile" });
   }
 });
 

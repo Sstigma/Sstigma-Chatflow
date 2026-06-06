@@ -20,7 +20,8 @@ function formatTime(dateStr) {
 
 export default function ChatPage() {
   const { roomId } = useParams();
-  const { user, getToken, logout } = useAuth();
+  const { user, getToken, logout, updateDisplayName, changePassword } =
+    useAuth();
   const {
     isConnected,
     onlineUsers,
@@ -47,12 +48,14 @@ export default function ChatPage() {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(!roomId);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsForm, setSettingsForm] = useState({
-    username: "",
-    displayName: "",
-  });
+  const [settingsTab, setSettingsTab] = useState("profile"); // 'profile' | 'password'
+  const [displayNameVal, setDisplayNameVal] = useState("");
+  const [currentPw, setCurrentPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [confirmPw, setConfirmPw] = useState("");
   const [settingsSaving, setSettingsSaving] = useState(false);
   const [settingsError, setSettingsError] = useState("");
+  const [settingsSuccess, setSettingsSuccess] = useState("");
 
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -308,36 +311,64 @@ export default function ChatPage() {
   const currentRoomOnline = currentRoom ? isRoomOnline(currentRoom) : false;
 
   const openSettings = () => {
-    setSettingsForm({
-      username: (user.username || "").replace(/^@/, ""),
-      displayName: user.displayName || "",
-    });
+    setDisplayNameVal(user.displayName || "");
+    setCurrentPw("");
+    setNewPw("");
+    setConfirmPw("");
     setSettingsError("");
+    setSettingsSuccess("");
+    setSettingsTab("profile");
     setShowUserMenu(false);
     setShowSettings(true);
   };
 
-  const saveSettings = async () => {
-    const uname = settingsForm.username.trim().toLowerCase();
-    const dname = settingsForm.displayName.trim();
-    if (!uname || uname.length < 3 || !/^[a-z0-9_]+$/.test(uname)) {
-      setSettingsError(
-        "Username must be 3+ characters: letters, numbers, underscores only.",
-      );
+  const saveDisplayName = async () => {
+    if (!displayNameVal.trim()) {
+      setSettingsError("Display name cannot be empty");
       return;
     }
     setSettingsSaving(true);
     setSettingsError("");
+    setSettingsSuccess("");
     try {
-      const res = await authFetch(`${API}/api/auth/update-profile`, {
-        method: "PATCH",
-        body: JSON.stringify({ username: uname, displayName: dname || uname }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save");
-      window.location.reload();
+      await updateDisplayName(displayNameVal.trim());
+      setSettingsSuccess("Display name updated!");
     } catch (err) {
       setSettingsError(err.message);
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
+  const savePassword = async () => {
+    if (!currentPw) {
+      setSettingsError("Enter your current password");
+      return;
+    }
+    if (newPw.length < 6) {
+      setSettingsError("New password must be at least 6 characters");
+      return;
+    }
+    if (newPw !== confirmPw) {
+      setSettingsError("Passwords do not match");
+      return;
+    }
+    setSettingsSaving(true);
+    setSettingsError("");
+    setSettingsSuccess("");
+    try {
+      await changePassword(currentPw, newPw);
+      setSettingsSuccess("Password changed successfully!");
+      setCurrentPw("");
+      setNewPw("");
+      setConfirmPw("");
+    } catch (err) {
+      setSettingsError(
+        err.message.includes("wrong-password")
+          ? "Current password is incorrect"
+          : err.message,
+      );
+    } finally {
       setSettingsSaving(false);
     }
   };
@@ -504,7 +535,7 @@ export default function ChatPage() {
                     )}
                     {currentRoomOnline && <span className="online-dot" />}
                   </div>
-                  <div className="msg-stack">
+                  <div>
                     <div className="chat-header-name">{currentRoomName}</div>
                     <div
                       className={`chat-header-status ${currentRoomOnline ? "online" : ""}`}
@@ -758,65 +789,182 @@ export default function ChatPage() {
             e.target === e.currentTarget && setShowSettings(false)
           }
         >
-          <div className="modal">
+          <div className="modal" style={{ maxWidth: 440 }}>
             <h2>⚙️ Settings</h2>
-            <div className="field-group">
-              <label className="field-label">Display Name</label>
-              <input
-                className="input"
-                type="text"
-                placeholder="Your name"
-                value={settingsForm.displayName}
-                onChange={(e) =>
-                  setSettingsForm((f) => ({
-                    ...f,
-                    displayName: e.target.value,
-                  }))
-                }
-                autoComplete="off"
-              />
+
+            {/* Tabs */}
+            <div
+              style={{
+                display: "flex",
+                gap: 8,
+                marginBottom: 20,
+                borderBottom: "1px solid var(--border)",
+                paddingBottom: 12,
+              }}
+            >
+              {["profile", "password"].map((t) => (
+                <button
+                  key={t}
+                  onClick={() => {
+                    setSettingsTab(t);
+                    setSettingsError("");
+                    setSettingsSuccess("");
+                  }}
+                  style={{
+                    background:
+                      settingsTab === t ? "var(--accent)" : "var(--bg-hover)",
+                    color: settingsTab === t ? "#fff" : "var(--text-secondary)",
+                    border: "none",
+                    borderRadius: 8,
+                    padding: "7px 16px",
+                    cursor: "pointer",
+                    fontWeight: 600,
+                    fontSize: 13,
+                  }}
+                >
+                  {t === "profile" ? "👤 Profile" : "🔒 Password"}
+                </button>
+              ))}
             </div>
-            <div className="field-group">
-              <label className="field-label">Username</label>
-              <div className="input-prefix-wrap">
-                <span className="input-prefix">@</span>
-                <input
-                  className="input"
-                  type="text"
-                  placeholder="username"
-                  value={settingsForm.username}
-                  onChange={(e) =>
-                    setSettingsForm((f) => ({
-                      ...f,
-                      username: e.target.value.replace(/^@/, ""),
-                    }))
-                  }
-                  autoComplete="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                />
-              </div>
-              <p className="field-hint">
-                Letters, numbers and underscores only · min 3 characters
-              </p>
-            </div>
-            {settingsError && <p className="field-error">⚠️ {settingsError}</p>}
-            <div className="modal-actions">
-              <button
-                className="btn-secondary"
-                onClick={() => setShowSettings(false)}
-              >
-                Cancel
-              </button>
-              <button
-                className="btn-primary"
-                onClick={saveSettings}
-                disabled={settingsSaving}
-                style={{ opacity: settingsSaving ? 0.6 : 1 }}
-              >
-                {settingsSaving ? "Saving…" : "Save Changes"}
-              </button>
-            </div>
+
+            {settingsTab === "profile" && (
+              <>
+                {/* Read-only fields */}
+                <div className="field-group">
+                  <label className="field-label">
+                    Username{" "}
+                    <span style={{ color: "var(--accent)", fontSize: 10 }}>
+                      LOCKED
+                    </span>
+                  </label>
+                  <input
+                    className="input"
+                    value={`@${user.username || ""}`}
+                    readOnly
+                    style={{ opacity: 0.5, cursor: "not-allowed" }}
+                  />
+                  <p className="field-hint">
+                    Username cannot be changed after sign up
+                  </p>
+                </div>
+                <div className="field-group">
+                  <label className="field-label">
+                    Email{" "}
+                    <span style={{ color: "var(--accent)", fontSize: 10 }}>
+                      LOCKED
+                    </span>
+                  </label>
+                  <input
+                    className="input"
+                    value={user.email || ""}
+                    readOnly
+                    style={{ opacity: 0.5, cursor: "not-allowed" }}
+                  />
+                  <p className="field-hint">
+                    Email cannot be changed after sign up
+                  </p>
+                </div>
+                {/* Editable */}
+                <div className="field-group">
+                  <label className="field-label">Display Name</label>
+                  <input
+                    className="input"
+                    type="text"
+                    placeholder="Your name"
+                    value={displayNameVal}
+                    onChange={(e) => setDisplayNameVal(e.target.value)}
+                    autoComplete="off"
+                  />
+                </div>
+                {settingsError && (
+                  <p className="field-error">⚠️ {settingsError}</p>
+                )}
+                {settingsSuccess && (
+                  <p
+                    style={{ color: "#4ade80", fontSize: 13, marginBottom: 8 }}
+                  >
+                    ✓ {settingsSuccess}
+                  </p>
+                )}
+                <div className="modal-actions">
+                  <button
+                    className="btn-secondary"
+                    onClick={() => setShowSettings(false)}
+                  >
+                    Close
+                  </button>
+                  <button
+                    className="btn-primary"
+                    onClick={saveDisplayName}
+                    disabled={settingsSaving}
+                    style={{ opacity: settingsSaving ? 0.6 : 1 }}
+                  >
+                    {settingsSaving ? "Saving…" : "Save Name"}
+                  </button>
+                </div>
+              </>
+            )}
+
+            {settingsTab === "password" && (
+              <>
+                <div className="field-group">
+                  <label className="field-label">Current Password</label>
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder="••••••••"
+                    value={currentPw}
+                    onChange={(e) => setCurrentPw(e.target.value)}
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label">New Password</label>
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder="Min 6 characters"
+                    value={newPw}
+                    onChange={(e) => setNewPw(e.target.value)}
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Confirm New Password</label>
+                  <input
+                    className="input"
+                    type="password"
+                    placeholder="••••••••"
+                    value={confirmPw}
+                    onChange={(e) => setConfirmPw(e.target.value)}
+                  />
+                </div>
+                {settingsError && (
+                  <p className="field-error">⚠️ {settingsError}</p>
+                )}
+                {settingsSuccess && (
+                  <p
+                    style={{ color: "#4ade80", fontSize: 13, marginBottom: 8 }}
+                  >
+                    ✓ {settingsSuccess}
+                  </p>
+                )}
+                <div className="modal-actions">
+                  <button
+                    className="btn-secondary"
+                    onClick={() => setShowSettings(false)}
+                  >
+                    Close
+                  </button>
+                  <button
+                    className="btn-primary"
+                    onClick={savePassword}
+                    disabled={settingsSaving}
+                    style={{ opacity: settingsSaving ? 0.6 : 1 }}
+                  >
+                    {settingsSaving ? "Changing…" : "Change Password"}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
