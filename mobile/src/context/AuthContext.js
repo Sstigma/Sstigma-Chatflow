@@ -1,4 +1,10 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useRef,
+} from "react";
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -18,20 +24,22 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const skipAutoSync = useRef(false);
 
   const syncProfile = async (firebaseUser, body = null) => {
-    const token = await firebaseUser.getIdToken();
+    const token = await firebaseUser.getIdToken(true);
     const res = await fetch(`${API_URL}/api/auth/sync`, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: body ? JSON.stringify(body) : "{}",
     });
     if (res.ok) {
       const data = await res.json();
       setProfile(data.user);
+      return data.user;
     }
   };
 
@@ -39,10 +47,12 @@ export function AuthProvider({ children }) {
     return onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
         setUser(firebaseUser);
-        try {
-          await syncProfile(firebaseUser);
-        } catch (e) {
-          console.error(e);
+        if (!skipAutoSync.current) {
+          try {
+            await syncProfile(firebaseUser);
+          } catch (e) {
+            console.error(e);
+          }
         }
       } else {
         setUser(null);
@@ -58,10 +68,20 @@ export function AuthProvider({ children }) {
     signInWithEmailAndPassword(auth, email, password);
 
   const register = async (email, password, displayName, username) => {
-    const cred = await createUserWithEmailAndPassword(auth, email, password);
-    await updateProfile(cred.user, { displayName });
-    await syncProfile(cred.user, { username });
-    return cred;
+    skipAutoSync.current = true;
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      await updateProfile(cred.user, { displayName: displayName.trim() });
+      const profileData = await syncProfile(cred.user, {
+        username: username.trim().toLowerCase(),
+        displayName: displayName.trim(),
+      });
+      setUser(cred.user);
+      setProfile(profileData);
+      return cred;
+    } finally {
+      skipAutoSync.current = false;
+    }
   };
 
   const logout = () => signOut(auth);

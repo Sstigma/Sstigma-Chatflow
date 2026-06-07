@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState, useRef } from "react";
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -17,18 +17,25 @@ const API = import.meta.env.VITE_API_URL || "http://localhost:4000";
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [profile, setProfile] = useState(null); // Firestore profile (has username)
+  const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  // Flag to skip the onAuthStateChanged auto-sync during manual registration
+  const skipAutoSync = useRef(false);
 
-  const syncProfile = async (firebaseUser) => {
-    const token = await firebaseUser.getIdToken();
+  const syncProfile = async (firebaseUser, body = null) => {
+    const token = await firebaseUser.getIdToken(true); // force refresh
     const res = await fetch(`${API}/api/auth/sync`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: body ? JSON.stringify(body) : "{}",
     });
     if (res.ok) {
       const data = await res.json();
       setProfile(data.user);
+      return data.user;
     }
   };
 
@@ -36,10 +43,13 @@ export function AuthProvider({ children }) {
     return onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser) {
         setUser(firebaseUser);
-        try {
-          await syncProfile(firebaseUser);
-        } catch (e) {
-          console.error(e);
+        // Skip auto-sync if registration is handling it manually
+        if (!skipAutoSync.current) {
+          try {
+            await syncProfile(firebaseUser);
+          } catch (e) {
+            console.error(e);
+          }
         }
       } else {
         setUser(null);
@@ -54,27 +64,33 @@ export function AuthProvider({ children }) {
   const login = (email, password) =>
     signInWithEmailAndPassword(auth, email, password);
 
-  // Register with username — passed to server on sync
   const register = async (email, password, displayName, username) => {
-    const cred = await createUserWithEmailAndPassword(auth, email, password);
-    await updateProfile(cred.user, { displayName });
-    // Sync immediately so server stores username on first write
-    const token = await cred.user.getIdToken();
-    await fetch(`${API}/api/auth/sync`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ username }),
-    });
-    return cred;
+    // Block auto-sync so onAuthStateChanged doesn't race with our manual sync
+    skipAutoSync.current = true;
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+
+      // Set displayName in Firebase Auth first
+      await updateProfile(cred.user, { displayName: displayName.trim() });
+
+      // Now sync to Firestore with ALL correct data in one call
+      const profileData = await syncProfile(cred.user, {
+        username: username.trim().toLowerCase(),
+        displayName: displayName.trim(),
+      });
+
+      setUser(cred.user);
+      setProfile(profileData);
+      return cred;
+    } finally {
+      // Always re-enable auto-sync
+      skipAutoSync.current = false;
+    }
   };
 
   const loginWithGoogle = () => signInWithPopup(auth, googleProvider);
   const logout = () => signOut(auth);
 
-  // Update display name only
   const updateDisplayName = async (displayName) => {
     const token = await getToken();
     const res = await fetch(`${API}/api/auth/update-profile`, {
@@ -90,14 +106,12 @@ export function AuthProvider({ children }) {
     setProfile((p) => ({ ...p, displayName }));
   };
 
-  // Change password with re-auth
   const changePassword = async (currentPassword, newPassword) => {
     const cred = EmailAuthProvider.credential(user.email, currentPassword);
     await reauthenticateWithCredential(user, cred);
     await updatePassword(user, newPassword);
   };
 
-  // Merged user object — Firestore profile data merged with Firebase Auth user
   const mergedUser = user
     ? {
         ...user,

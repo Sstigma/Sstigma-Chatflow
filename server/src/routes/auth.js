@@ -33,14 +33,16 @@ async function generateUsername(db, base) {
 // POST /api/auth/sync — called on every login + after registration
 router.post("/sync", authenticate, async (req, res) => {
   try {
-    const { uid, email, displayName, photoURL } = req.user;
+    const { uid, email, displayName: authDisplayName, photoURL } = req.user;
+    // During registration, displayName may not be in the token yet — accept from body
+    const displayName =
+      req.body?.displayName?.trim() || authDisplayName || email.split("@")[0];
     const db = getDb();
     const userRef = db.collection("users").doc(uid);
     const existing = await userRef.get();
 
     if (!existing.exists) {
       // First time — create full profile
-      // username can be passed in body (from registration) or auto-generated
       const requestedUsername =
         req.body?.username
           ?.trim()
@@ -48,7 +50,6 @@ router.post("/sync", authenticate, async (req, res) => {
           .replace(/[^a-z0-9_]/g, "") || "";
       let username;
       if (requestedUsername && requestedUsername.length >= 3) {
-        // Check availability
         const taken = await db
           .collection("users")
           .where("username", "==", requestedUsername)
@@ -66,7 +67,7 @@ router.post("/sync", authenticate, async (req, res) => {
       const newUser = {
         uid,
         email,
-        displayName: displayName || email.split("@")[0],
+        displayName: displayName,
         username,
         photoURL: photoURL || null,
         createdAt: new Date().toISOString(),

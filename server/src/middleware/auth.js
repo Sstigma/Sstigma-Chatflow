@@ -1,13 +1,13 @@
-const { getAuth } = require('../config/firebase');
+const { getAuth } = require("../config/firebase");
 
 async function authenticate(req, res, next) {
   try {
     const authHeader = req.headers.authorization;
-    if (!authHeader?.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Authorization header required' });
+    if (!authHeader?.startsWith("Bearer ")) {
+      return res.status(401).json({ error: "Authorization header required" });
     }
 
-    const token = authHeader.split('Bearer ')[1];
+    const token = authHeader.split("Bearer ")[1];
     const decoded = await getAuth().verifyIdToken(token);
 
     req.user = {
@@ -19,7 +19,7 @@ async function authenticate(req, res, next) {
 
     next();
   } catch (err) {
-    res.status(401).json({ error: 'Invalid or expired token' });
+    res.status(401).json({ error: "Invalid or expired token" });
   }
 }
 
