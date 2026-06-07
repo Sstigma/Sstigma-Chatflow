@@ -12,6 +12,7 @@ import {
   Alert,
 } from "react-native";
 import { useAuth } from "../context/AuthContext";
+import { API_URL } from "../config/api";
 
 export default function LoginScreen() {
   const [tab, setTab] = useState("login");
@@ -43,6 +44,22 @@ export default function LoginScreen() {
       if (tab === "login") {
         await login(email.trim(), password);
       } else {
+        // Check username availability BEFORE creating Firebase Auth account
+        const checkRes = await fetch(
+          `${API_URL}/api/auth/check-username?username=${encodeURIComponent(username.trim().toLowerCase())}`,
+        );
+        const contentType = checkRes.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+          const checkData = await checkRes.json();
+          if (!checkData.available) {
+            Alert.alert(
+              "Username Taken",
+              `@${username.trim()} is already taken. Please choose another username.`,
+            );
+            setLoading(false);
+            return;
+          }
+        }
         await register(
           email.trim(),
           password,
@@ -51,10 +68,16 @@ export default function LoginScreen() {
         );
       }
     } catch (err) {
-      Alert.alert(
-        "Error",
-        err.message?.replace("Firebase: ", "") || "Authentication failed",
-      );
+      const msg =
+        err.message?.replace("Firebase: ", "") || "Authentication failed";
+      if (msg.includes("email-already-in-use")) {
+        Alert.alert(
+          "Email In Use",
+          "That email is already registered. Try signing in instead.",
+        );
+      } else {
+        Alert.alert("Error", msg);
+      }
     } finally {
       setLoading(false);
     }

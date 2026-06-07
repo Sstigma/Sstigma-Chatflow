@@ -4,32 +4,6 @@ const { authenticate } = require("../middleware/auth");
 
 const router = express.Router();
 
-async function generateUsername(db, base) {
-  const clean =
-    (base || "user")
-      .toLowerCase()
-      .replace(/[^a-z0-9_]/g, "_")
-      .replace(/_+/g, "_")
-      .replace(/^_|_$/, "")
-      .slice(0, 20) || "user";
-  const snap = await db
-    .collection("users")
-    .where("username", "==", clean)
-    .limit(1)
-    .get();
-  if (snap.empty) return clean;
-  for (let i = 0; i < 10; i++) {
-    const candidate = `${clean.slice(0, 15)}_${Math.floor(1000 + Math.random() * 9000)}`;
-    const s = await db
-      .collection("users")
-      .where("username", "==", candidate)
-      .limit(1)
-      .get();
-    if (s.empty) return candidate;
-  }
-  return `${clean}_${Date.now()}`;
-}
-
 // POST /api/auth/sync — called on every login + after registration
 router.post("/sync", authenticate, async (req, res) => {
   try {
@@ -43,32 +17,45 @@ router.post("/sync", authenticate, async (req, res) => {
 
     if (!existing.exists) {
       // First time — create full profile
-      const requestedUsername =
-        req.body?.username
-          ?.trim()
-          .toLowerCase()
-          .replace(/[^a-z0-9_]/g, "") || "";
-      let username;
-      if (requestedUsername && requestedUsername.length >= 3) {
-        const taken = await db
-          .collection("users")
-          .where("username", "==", requestedUsername)
-          .limit(1)
-          .get();
-        username = taken.empty
-          ? requestedUsername
-          : await generateUsername(db, requestedUsername);
-      } else {
-        username = await generateUsername(
-          db,
-          displayName || email.split("@")[0],
-        );
+      const requestedUsername = (req.body?.username || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, "");
+
+      // Reject if username missing or invalid
+      if (!requestedUsername || requestedUsername.length < 3) {
+        return res
+          .status(400)
+          .json({ error: "Username must be at least 3 characters." });
       }
+
+      // Atomically reserve the username using Firestore document ID uniqueness.
+      // The 'usernames' collection uses username as doc ID — if it exists, creation fails.
+      const usernameRef = db.collection("usernames").doc(requestedUsername);
+      try {
+        await db.runTransaction(async (tx) => {
+          const usernameDoc = await tx.get(usernameRef);
+          if (usernameDoc.exists) {
+            throw new Error("TAKEN");
+          }
+          tx.set(usernameRef, { uid, reservedAt: new Date().toISOString() });
+        });
+      } catch (err) {
+        if (err.message === "TAKEN") {
+          return res
+            .status(409)
+            .json({
+              error: `@${requestedUsername} is already taken. Please choose a different username.`,
+            });
+        }
+        throw err;
+      }
+
       const newUser = {
         uid,
         email,
         displayName: displayName,
-        username,
+        username: requestedUsername,
         photoURL: photoURL || null,
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
@@ -111,6 +98,27 @@ router.patch("/update-profile", authenticate, async (req, res) => {
   } catch (err) {
     console.error("Update profile error:", err);
     res.status(500).json({ error: "Failed to update profile" });
+  }
+});
+
+// GET /api/auth/check-username?username= — public availability check (no auth needed)
+router.get("/check-username", async (req, res) => {
+  res.setHeader("Content-Type", "application/json");
+  try {
+    const username = (req.query.username || "").trim().toLowerCase();
+    if (!username || username.length < 3) {
+      return res.json({ available: false, reason: "Too short" });
+    }
+    if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+      return res.json({ available: false, reason: "Invalid format" });
+    }
+    const db = getDb();
+    // Check the usernames collection — doc ID is the username, guarantees uniqueness
+    const doc = await db.collection("usernames").doc(username).get();
+    res.json({ available: !doc.exists });
+  } catch (err) {
+    console.error("check-username error:", err);
+    res.status(500).json({ error: "Check failed" });
   }
 });
 

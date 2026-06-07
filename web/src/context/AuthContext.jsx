@@ -74,10 +74,26 @@ export function AuthProvider({ children }) {
       await updateProfile(cred.user, { displayName: displayName.trim() });
 
       // Now sync to Firestore with ALL correct data in one call
-      const profileData = await syncProfile(cred.user, {
-        username: username.trim().toLowerCase(),
-        displayName: displayName.trim(),
+      const token = await cred.user.getIdToken(true);
+      const syncRes = await fetch(`${API}/api/auth/sync`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          username: username.trim().toLowerCase(),
+          displayName: displayName.trim(),
+        }),
       });
+      if (!syncRes.ok) {
+        const errData = await syncRes.json();
+        // Delete the just-created Firebase Auth account so user can try again cleanly
+        await cred.user.delete();
+        throw new Error(errData.error || "Registration failed");
+      }
+      const syncData = await syncRes.json();
+      const profileData = syncData.user;
 
       setUser(cred.user);
       setProfile(profileData);
