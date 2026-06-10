@@ -4,6 +4,29 @@ const { authenticate } = require("../middleware/auth");
 
 const router = express.Router();
 
+// ── Public routes (no auth) ────────────────────────────────────────────────
+// MUST be defined before any wildcard routes like /:uid
+
+// GET /api/auth/check-username?username=
+router.get("/check-username", async (req, res) => {
+  res.setHeader("Content-Type", "application/json");
+  try {
+    const username = (req.query.username || "").trim().toLowerCase();
+    if (!username || username.length < 3) {
+      return res.json({ available: false, reason: "Too short" });
+    }
+    if (!/^[a-z0-9_]{3,20}$/.test(username)) {
+      return res.json({ available: false, reason: "Invalid format" });
+    }
+    const db = getDb();
+    const doc = await db.collection("usernames").doc(username).get();
+    res.json({ available: !doc.exists });
+  } catch (err) {
+    console.error("check-username error:", err);
+    res.status(500).json({ error: "Check failed" });
+  }
+});
+
 // POST /api/auth/sync — called on every login + after registration
 router.post("/sync", authenticate, async (req, res) => {
   try {
@@ -62,18 +85,20 @@ router.post("/sync", authenticate, async (req, res) => {
         status: "offline",
       };
       await userRef.set(newUser);
-      return res.json({ user: newUser });
+      return res.json({ user: newUser, needsUsername: false });
     }
 
     // Existing user — only update displayName/photoURL, NEVER username or email
+    const existingData = existing.data();
     const updates = {
-      displayName: displayName || existing.data().displayName,
-      photoURL: photoURL || existing.data().photoURL || null,
+      displayName: displayName || existingData.displayName,
+      photoURL: photoURL || existingData.photoURL || null,
       updatedAt: new Date().toISOString(),
     };
     await userRef.update(updates);
-    const updated = { ...existing.data(), ...updates };
-    res.json({ user: updated });
+    const updated = { ...existingData, ...updates };
+    // Signal if username still missing (e.g. Google sign-in users who haven't set one)
+    res.json({ user: updated, needsUsername: !existingData.username });
   } catch (err) {
     console.error("Sync error:", err);
     res.status(500).json({ error: "Failed to sync user" });
@@ -98,27 +123,6 @@ router.patch("/update-profile", authenticate, async (req, res) => {
   } catch (err) {
     console.error("Update profile error:", err);
     res.status(500).json({ error: "Failed to update profile" });
-  }
-});
-
-// GET /api/auth/check-username?username= — public availability check (no auth needed)
-router.get("/check-username", async (req, res) => {
-  res.setHeader("Content-Type", "application/json");
-  try {
-    const username = (req.query.username || "").trim().toLowerCase();
-    if (!username || username.length < 3) {
-      return res.json({ available: false, reason: "Too short" });
-    }
-    if (!/^[a-z0-9_]{3,20}$/.test(username)) {
-      return res.json({ available: false, reason: "Invalid format" });
-    }
-    const db = getDb();
-    // Check the usernames collection — doc ID is the username, guarantees uniqueness
-    const doc = await db.collection("usernames").doc(username).get();
-    res.json({ available: !doc.exists });
-  } catch (err) {
-    console.error("check-username error:", err);
-    res.status(500).json({ error: "Check failed" });
   }
 });
 
@@ -167,6 +171,66 @@ router.get("/search", authenticate, async (req, res) => {
     res.json(users);
   } catch (err) {
     res.status(500).json({ error: "Search failed" });
+  }
+});
+
+// POST /api/auth/set-username — for Google sign-in users who need to pick a username
+router.post("/set-username", authenticate, async (req, res) => {
+  try {
+    const { uid } = req.user;
+    const username = (req.body?.username || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]/g, "");
+
+    if (!username || username.length < 3 || username.length > 20) {
+      return res
+        .status(400)
+        .json({ error: "Username must be 3–20 characters." });
+    }
+    if (!/^[a-z0-9_]+$/.test(username)) {
+      return res
+        .status(400)
+        .json({ error: "Letters, numbers and underscores only." });
+    }
+
+    const db = getDb();
+    const userRef = db.collection("users").doc(uid);
+    const userDoc = await userRef.get();
+
+    if (!userDoc.exists) {
+      return res.status(404).json({ error: "User not found." });
+    }
+    if (userDoc.data().username) {
+      return res
+        .status(409)
+        .json({ error: "Username already set and cannot be changed." });
+    }
+
+    // Atomically reserve in usernames collection
+    const usernameRef = db.collection("usernames").doc(username);
+    try {
+      await db.runTransaction(async (tx) => {
+        const usernameDoc = await tx.get(usernameRef);
+        if (usernameDoc.exists) throw new Error("TAKEN");
+        tx.set(usernameRef, { uid, reservedAt: new Date().toISOString() });
+        tx.update(userRef, { username, updatedAt: new Date().toISOString() });
+      });
+    } catch (err) {
+      if (err.message === "TAKEN") {
+        return res
+          .status(409)
+          .json({
+            error: `@${username} is already taken. Please choose another.`,
+          });
+      }
+      throw err;
+    }
+
+    res.json({ success: true, username });
+  } catch (err) {
+    console.error("set-username error:", err);
+    res.status(500).json({ error: "Failed to set username." });
   }
 });
 

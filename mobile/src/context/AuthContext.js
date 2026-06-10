@@ -23,6 +23,7 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [profile, setProfile] = useState(null);
+  const [needsUsername, setNeedsUsername] = useState(false);
   const [loading, setLoading] = useState(true);
   const skipAutoSync = useRef(false);
 
@@ -39,6 +40,7 @@ export function AuthProvider({ children }) {
     if (res.ok) {
       const data = await res.json();
       setProfile(data.user);
+      setNeedsUsername(!!data.needsUsername);
       return data.user;
     }
   };
@@ -123,6 +125,23 @@ export function AuthProvider({ children }) {
     await updatePassword(user, newPassword);
   };
 
+  const setUsername = async (username) => {
+    const token = await getToken();
+    const res = await fetch(`${API_URL}/api/auth/set-username`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ username }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Failed to set username");
+    setProfile((p) => ({ ...p, username }));
+    setNeedsUsername(false);
+    return data;
+  };
+
   const mergedUser = user
     ? {
         ...user,
@@ -143,6 +162,8 @@ export function AuthProvider({ children }) {
         logout,
         updateDisplayName,
         changePassword,
+        setUsername,
+        needsUsername,
       }}
     >
       {children}

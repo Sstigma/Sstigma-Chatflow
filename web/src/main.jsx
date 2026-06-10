@@ -6,18 +6,26 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import { SocketProvider } from "./context/SocketContext";
 import LoginPage from "./pages/LoginPage";
 import ChatPage from "./pages/ChatPage";
-import EditProfilePage from "./pages/EditProfilePage";
+import UsernameSetup from "./pages/UsernameSetup";
 import "./styles.css";
 
 function ProtectedRoute({ children }) {
-  const { user, loading } = useAuth();
-  if (loading)
+  const { user, loading, needsUsername } = useAuth();
+
+  if (loading) {
     return (
       <div className="loading-screen">
         <div className="spinner" />
       </div>
     );
-  return user ? children : <Navigate to="/login" replace />;
+  }
+
+  if (!user) return <Navigate to="/login" replace />;
+
+  // Google sign-in users (and any user missing a username) must set one first
+  if (needsUsername) return <UsernameSetup />;
+
+  return children;
 }
 
 function App() {
@@ -40,14 +48,6 @@ function App() {
               element={
                 <ProtectedRoute>
                   <ChatPage />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/profile/edit"
-              element={
-                <ProtectedRoute>
-                  <EditProfilePage />
                 </ProtectedRoute>
               }
             />
