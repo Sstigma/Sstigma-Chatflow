@@ -43,12 +43,13 @@ export default function ChatPage() {
   const [uploadFile, setUploadFile] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [showNewChat, setShowNewChat] = useState(false);
-  const [searchEmail, setSearchEmail] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(!roomId);
-  const [showUserMenu, setShowUserMenu] = useState(false);
+
+  const [showMenu, setShowMenu] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [settingsTab, setSettingsTab] = useState("profile"); // 'profile' | 'password'
+  const [settingsTab, setSettingsTab] = useState("profile");
   const [displayNameVal, setDisplayNameVal] = useState("");
   const [currentPw, setCurrentPw] = useState("");
   const [newPw, setNewPw] = useState("");
@@ -233,11 +234,12 @@ export default function ChatPage() {
     e.target.value = "";
   };
 
-  const searchUsers = async () => {
-    if (!searchEmail.trim()) return;
+  const searchUsers = async (q = searchQuery) => {
+    const query = q.trim().replace(/^@/, "");
+    if (!query) return;
     try {
       const res = await authFetch(
-        `${API}/api/auth/search?q=${encodeURIComponent(searchEmail)}`,
+        `${API}/api/auth/search?q=${encodeURIComponent(query)}`,
       );
       const data = await res.json();
       setSearchResults(Array.isArray(data) ? data : []);
@@ -257,7 +259,7 @@ export default function ChatPage() {
         prev.find((r) => r.id === room.id) ? prev : [room, ...prev],
       );
       setShowNewChat(false);
-      setSearchEmail("");
+      setSearchQuery("");
       setSearchResults([]);
       navigate(`/chat/${room.id}`);
     } catch {
@@ -310,15 +312,15 @@ export default function ChatPage() {
   const currentRoomName = currentRoom ? getRoomName(currentRoom) : "";
   const currentRoomOnline = currentRoom ? isRoomOnline(currentRoom) : false;
 
-  const openSettings = () => {
-    setDisplayNameVal(user.displayName || "");
+  const openSettings = (tab = "profile") => {
+    setDisplayNameVal(user?.displayName || "");
     setCurrentPw("");
     setNewPw("");
     setConfirmPw("");
     setSettingsError("");
     setSettingsSuccess("");
-    setSettingsTab("profile");
-    setShowUserMenu(false);
+    setSettingsTab(tab);
+    setShowMenu(false);
     setShowSettings(true);
   };
 
@@ -358,7 +360,7 @@ export default function ChatPage() {
     setSettingsSuccess("");
     try {
       await changePassword(currentPw, newPw);
-      setSettingsSuccess("Password changed successfully!");
+      setSettingsSuccess("Password changed!");
       setCurrentPw("");
       setNewPw("");
       setConfirmPw("");
@@ -477,9 +479,11 @@ export default function ChatPage() {
             </div>
           </div>
           <button
+            id="gear-btn"
             className="icon-btn"
-            title="Menu"
-            onClick={() => setShowUserMenu((v) => !v)}
+            title="Settings"
+            onClick={() => setShowMenu((v) => !v)}
+            style={{ flexShrink: 0 }}
           >
             ⚙️
           </button>
@@ -748,78 +752,235 @@ export default function ChatPage() {
       )}
 
       {/* ════════════════════ NEW CHAT MODAL ════════════════════ */}
-      {/* ── User Menu Popover ─────────────────────────────────────── */}
-      {showUserMenu && (
-        <>
-          {/* invisible backdrop closes menu on outside click */}
-          <div
-            style={{ position: "fixed", inset: 0, zIndex: 9998 }}
-            onClick={() => setShowUserMenu(false)}
-          />
-          <div className="user-menu-popover">
-            <div className="user-menu-header">
-              <div className="user-menu-name">
-                {user.displayName || user.email}
+      {showNewChat && (
+        <div
+          className="modal-overlay"
+          onClick={(e) => e.target === e.currentTarget && setShowNewChat(false)}
+        >
+          <div className="modal">
+            <h2>✏️ New Conversation</h2>
+
+            <div className="field-group">
+              <label className="field-label">
+                Search by email or @username
+              </label>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  className="input"
+                  type="text"
+                  placeholder="user@example.com or @username"
+                  value={searchQuery}
+                  autoComplete="off"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && searchUsers()}
+                  style={{ flex: 1 }}
+                />
+                <button
+                  className="btn-primary"
+                  style={{
+                    width: "auto",
+                    padding: "10px 18px",
+                    margin: 0,
+                    flexShrink: 0,
+                  }}
+                  onClick={() => searchUsers()}
+                >
+                  Search
+                </button>
               </div>
-              {user.username && (
-                <div className="user-menu-username">@{user.username}</div>
-              )}
-              <div className="user-menu-email">{user.email}</div>
+              <p className="field-hint">
+                Enter a full email address or @username to find someone
+              </p>
             </div>
-            <div className="user-menu-divider" />
-            <button className="user-menu-item" onClick={openSettings}>
-              <span>👤</span> Edit Profile
-            </button>
-            <div className="user-menu-divider" />
+
+            {searchResults.length > 0 && (
+              <div
+                style={{
+                  marginTop: 12,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 6,
+                }}
+              >
+                {searchResults.map((u) => (
+                  <div
+                    key={u.uid}
+                    className="room-item"
+                    style={{
+                      background: "var(--bg-hover)",
+                      borderRadius: "var(--radius-md)",
+                      cursor: "pointer",
+                    }}
+                    onClick={() => startDirectChat(u.uid)}
+                  >
+                    <div
+                      className="avatar-fallback"
+                      style={{
+                        width: 38,
+                        height: 38,
+                        fontSize: 13,
+                        flexShrink: 0,
+                      }}
+                    >
+                      {getInitials(u.displayName)}
+                    </div>
+                    <div className="room-info">
+                      <div className="room-name">
+                        {u.displayName}
+                        {u.username && (
+                          <span
+                            style={{
+                              color: "var(--accent)",
+                              fontWeight: 400,
+                              fontSize: 12,
+                              marginLeft: 6,
+                            }}
+                          >
+                            @{u.username}
+                          </span>
+                        )}
+                      </div>
+                      <div className="room-last-msg">{u.email}</div>
+                    </div>
+                    <span
+                      style={{
+                        color: "var(--accent)",
+                        fontSize: 13,
+                        flexShrink: 0,
+                      }}
+                    >
+                      Chat →
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {searchResults.length === 0 && searchQuery.trim() && (
+              <p
+                style={{
+                  color: "var(--text-muted)",
+                  fontSize: 13,
+                  marginTop: 12,
+                }}
+              >
+                No users found. Try a full email address or exact @username.
+              </p>
+            )}
+
+            <div className="modal-actions" style={{ marginTop: 16 }}>
+              <button
+                className="btn-secondary"
+                onClick={() => {
+                  setShowNewChat(false);
+                  setSearchQuery("");
+                  setSearchResults([]);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── Menu Bottom Sheet ──────────────────────────────────────── */}
+      {showMenu && (
+        <>
+          <div className="sheet-backdrop" onClick={() => setShowMenu(false)} />
+          <div className="sheet-popover">
+            <div className="sheet-handle" />
+            <div className="sheet-user-row">
+              <div className="avatar" style={{ flexShrink: 0 }}>
+                {user.photoURL ? (
+                  <img
+                    src={user.photoURL}
+                    alt=""
+                    style={{ width: 40, height: 40, borderRadius: "50%" }}
+                  />
+                ) : (
+                  <div
+                    className="avatar-fallback"
+                    style={{ width: 40, height: 40, fontSize: 14 }}
+                  >
+                    {getInitials(user.displayName || user.email)}
+                  </div>
+                )}
+              </div>
+              <div>
+                <div
+                  style={{
+                    fontWeight: 700,
+                    fontSize: 14,
+                    color: "var(--text-primary)",
+                  }}
+                >
+                  {user.displayName || user.email}
+                </div>
+                {user.username && (
+                  <div style={{ fontSize: 12, color: "var(--accent)" }}>
+                    @{user.username}
+                  </div>
+                )}
+                <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                  {user.email}
+                </div>
+              </div>
+            </div>
             <button
-              className="user-menu-item user-menu-item-danger"
-              onClick={logout}
+              className="sheet-item"
+              onClick={() => openSettings("profile")}
             >
-              <span>🚪</span> Sign Out
+              <span className="sheet-item-icon">👤</span>
+              <div>
+                <div className="sheet-item-label">Edit Profile</div>
+                <div className="sheet-item-sub">Update your display name</div>
+              </div>
+            </button>
+            <button
+              className="sheet-item"
+              onClick={() => openSettings("password")}
+            >
+              <span className="sheet-item-icon">🔒</span>
+              <div>
+                <div className="sheet-item-label">Change Password</div>
+                <div className="sheet-item-sub">Update your password</div>
+              </div>
+            </button>
+            <div className="sheet-divider" />
+            <button className="sheet-item sheet-item-danger" onClick={logout}>
+              <span className="sheet-item-icon">🚪</span>
+              <div>
+                <div className="sheet-item-label">Sign Out</div>
+                <div className="sheet-item-sub">Log out of your account</div>
+              </div>
             </button>
           </div>
         </>
       )}
 
-      {/* ── Settings Modal ─────────────────────────────────────────── */}
+      {/* ── Settings Modal (centered, standard size) ─────────────── */}
       {showSettings && (
         <div
-          className="modal-overlay"
+          className="settings-overlay"
           onClick={(e) =>
             e.target === e.currentTarget && setShowSettings(false)
           }
         >
-          <div className="modal" style={{ maxWidth: 440 }}>
+          <div className="settings-modal">
             <h2>⚙️ Settings</h2>
 
-            {/* Tabs */}
-            <div
-              style={{
-                display: "flex",
-                gap: 8,
-                marginBottom: 20,
-                borderBottom: "1px solid var(--border)",
-                paddingBottom: 12,
-              }}
-            >
+            <div className="settings-tabs">
               {["profile", "password"].map((t) => (
                 <button
                   key={t}
+                  className={`settings-tab ${settingsTab === t ? "active" : ""}`}
                   onClick={() => {
                     setSettingsTab(t);
                     setSettingsError("");
                     setSettingsSuccess("");
-                  }}
-                  style={{
-                    background:
-                      settingsTab === t ? "var(--accent)" : "var(--bg-hover)",
-                    color: settingsTab === t ? "#fff" : "var(--text-secondary)",
-                    border: "none",
-                    borderRadius: 8,
-                    padding: "7px 16px",
-                    cursor: "pointer",
-                    fontWeight: 600,
-                    fontSize: 13,
                   }}
                 >
                   {t === "profile" ? "👤 Profile" : "🔒 Password"}
@@ -829,10 +990,9 @@ export default function ChatPage() {
 
             {settingsTab === "profile" && (
               <>
-                {/* Read-only fields */}
                 <div className="field-group">
                   <label className="field-label">
-                    Username{" "}
+                    USERNAME{" "}
                     <span style={{ color: "var(--accent)", fontSize: 10 }}>
                       LOCKED
                     </span>
@@ -841,15 +1001,13 @@ export default function ChatPage() {
                     className="input"
                     value={`@${user.username || ""}`}
                     readOnly
-                    style={{ opacity: 0.5, cursor: "not-allowed" }}
+                    style={{ opacity: 0.45, cursor: "not-allowed" }}
                   />
-                  <p className="field-hint">
-                    Username cannot be changed after sign up
-                  </p>
+                  <p className="field-hint">Cannot be changed after sign up</p>
                 </div>
                 <div className="field-group">
                   <label className="field-label">
-                    Email{" "}
+                    EMAIL{" "}
                     <span style={{ color: "var(--accent)", fontSize: 10 }}>
                       LOCKED
                     </span>
@@ -858,21 +1016,18 @@ export default function ChatPage() {
                     className="input"
                     value={user.email || ""}
                     readOnly
-                    style={{ opacity: 0.5, cursor: "not-allowed" }}
+                    style={{ opacity: 0.45, cursor: "not-allowed" }}
                   />
-                  <p className="field-hint">
-                    Email cannot be changed after sign up
-                  </p>
+                  <p className="field-hint">Cannot be changed after sign up</p>
                 </div>
-                {/* Editable */}
                 <div className="field-group">
-                  <label className="field-label">Display Name</label>
+                  <label className="field-label">DISPLAY NAME</label>
                   <input
                     className="input"
                     type="text"
-                    placeholder="Your name"
                     value={displayNameVal}
                     onChange={(e) => setDisplayNameVal(e.target.value)}
+                    placeholder="Your name"
                     autoComplete="off"
                   />
                 </div>
@@ -891,7 +1046,7 @@ export default function ChatPage() {
                     className="btn-secondary"
                     onClick={() => setShowSettings(false)}
                   >
-                    Close
+                    Cancel
                   </button>
                   <button
                     className="btn-primary"
@@ -899,7 +1054,7 @@ export default function ChatPage() {
                     disabled={settingsSaving}
                     style={{ opacity: settingsSaving ? 0.6 : 1 }}
                   >
-                    {settingsSaving ? "Saving…" : "Save Name"}
+                    {settingsSaving ? "Saving…" : "Save Changes"}
                   </button>
                 </div>
               </>
@@ -907,36 +1062,23 @@ export default function ChatPage() {
 
             {settingsTab === "password" && (
               <>
-                <div className="field-group">
-                  <label className="field-label">Current Password</label>
-                  <input
-                    className="input"
-                    type="password"
-                    placeholder="••••••••"
-                    value={currentPw}
-                    onChange={(e) => setCurrentPw(e.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label className="field-label">New Password</label>
-                  <input
-                    className="input"
-                    type="password"
-                    placeholder="Min 6 characters"
-                    value={newPw}
-                    onChange={(e) => setNewPw(e.target.value)}
-                  />
-                </div>
-                <div className="field-group">
-                  <label className="field-label">Confirm New Password</label>
-                  <input
-                    className="input"
-                    type="password"
-                    placeholder="••••••••"
-                    value={confirmPw}
-                    onChange={(e) => setConfirmPw(e.target.value)}
-                  />
-                </div>
+                {[
+                  ["CURRENT PASSWORD", currentPw, setCurrentPw],
+                  ["NEW PASSWORD", newPw, setNewPw],
+                  ["CONFIRM NEW PASSWORD", confirmPw, setConfirmPw],
+                ].map(([label, val, setter]) => (
+                  <div className="field-group" key={label}>
+                    <label className="field-label">{label}</label>
+                    <input
+                      className="input"
+                      type="password"
+                      placeholder="••••••••"
+                      value={val}
+                      onChange={(e) => setter(e.target.value)}
+                    />
+                  </div>
+                ))}
+                <p className="field-hint">Minimum 6 characters</p>
                 {settingsError && (
                   <p className="field-error">⚠️ {settingsError}</p>
                 )}
@@ -952,7 +1094,7 @@ export default function ChatPage() {
                     className="btn-secondary"
                     onClick={() => setShowSettings(false)}
                   >
-                    Close
+                    Cancel
                   </button>
                   <button
                     className="btn-primary"
@@ -965,116 +1107,6 @@ export default function ChatPage() {
                 </div>
               </>
             )}
-          </div>
-        </div>
-      )}
-
-      {showNewChat && (
-        <div
-          className="modal-overlay"
-          onClick={(e) => e.target === e.currentTarget && setShowNewChat(false)}
-        >
-          <div className="modal">
-            <h2>✏️ New Conversation</h2>
-
-            <div className="form-group">
-              <label>Search by email</label>
-              <div style={{ display: "flex", gap: 8 }}>
-                <input
-                  type="email"
-                  placeholder="user@example.com"
-                  value={searchEmail}
-                  onChange={(e) => setSearchEmail(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && searchUsers()}
-                  style={{
-                    flex: 1,
-                    background: "var(--bg-hover)",
-                    border: "1px solid var(--border)",
-                    borderRadius: "var(--radius-sm)",
-                    padding: "10px 14px",
-                    color: "var(--text-primary)",
-                    fontFamily: "var(--font-body)",
-                    fontSize: 14,
-                    outline: "none",
-                  }}
-                />
-                <button
-                  className="btn-primary"
-                  style={{ width: "auto", padding: "10px 18px", margin: 0 }}
-                  onClick={searchUsers}
-                >
-                  Search
-                </button>
-              </div>
-            </div>
-
-            {searchResults.length > 0 && (
-              <div
-                style={{
-                  marginTop: 12,
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: 8,
-                }}
-              >
-                {searchResults.map((u) => (
-                  <div
-                    key={u.uid}
-                    className="room-item"
-                    style={{
-                      background: "var(--bg-hover)",
-                      borderRadius: "var(--radius-md)",
-                      cursor: "pointer",
-                    }}
-                    onClick={() => startDirectChat(u.uid)}
-                  >
-                    <div
-                      className="avatar-fallback"
-                      style={{
-                        width: 36,
-                        height: 36,
-                        fontSize: 13,
-                        flexShrink: 0,
-                      }}
-                    >
-                      {getInitials(u.displayName)}
-                    </div>
-                    <div className="room-info">
-                      <div className="room-name">{u.displayName}</div>
-                      <div className="room-last-msg">{u.email}</div>
-                    </div>
-                    <span style={{ color: "var(--accent)", fontSize: 13 }}>
-                      Chat →
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {searchResults.length === 0 && searchEmail && (
-              <p
-                style={{
-                  color: "var(--text-muted)",
-                  fontSize: 13,
-                  marginTop: 12,
-                }}
-              >
-                No users found. Try a full email address.
-              </p>
-            )}
-
-            <div className="modal-actions">
-              <button
-                className="btn-secondary"
-                onClick={() => {
-                  setShowNewChat(false);
-                  setSearchEmail("");
-                  setSearchResults([]);
-                }}
-              >
-                Cancel
-              </button>
-            </div>
           </div>
         </div>
       )}
