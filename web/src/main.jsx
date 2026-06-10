@@ -6,7 +6,7 @@ import { AuthProvider, useAuth } from "./context/AuthContext";
 import { SocketProvider } from "./context/SocketContext";
 import LoginPage from "./pages/LoginPage";
 import ChatPage from "./pages/ChatPage";
-import UsernameSetup from "./pages/UsernameSetup";
+import UsernameSetup from "./pages/Usernamesetup";
 import "./styles.css";
 
 function ProtectedRoute({ children }) {
