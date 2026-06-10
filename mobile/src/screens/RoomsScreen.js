@@ -108,11 +108,12 @@ export default function RoomsScreen({ navigation }) {
   }, []);
 
   const searchUsers = async () => {
-    if (!searchEmail.trim()) return;
+    const query = searchEmail.trim().replace(/^@/, "");
+    if (!query) return;
     setSearching(true);
     try {
       const res = await authFetch(
-        `${API_URL}/api/auth/search?q=${encodeURIComponent(searchEmail)}`,
+        `${API_URL}/api/auth/search?q=${encodeURIComponent(query)}`,
       );
       const data = await res.json();
       setSearchResults(Array.isArray(data) ? data : []);
@@ -317,12 +318,12 @@ export default function RoomsScreen({ navigation }) {
             <View style={styles.searchRow}>
               <TextInput
                 style={styles.searchInput}
-                placeholder="Search by email…"
+                placeholder="Email or @username…"
                 placeholderTextColor="#5a5a80"
                 value={searchEmail}
                 onChangeText={setSearchEmail}
                 autoCapitalize="none"
-                keyboardType="email-address"
+                keyboardType="default"
               />
               <TouchableOpacity
                 style={styles.searchBtn}
@@ -354,7 +355,15 @@ export default function RoomsScreen({ navigation }) {
                   </Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.resultName}>{u.displayName}</Text>
+                  <Text style={styles.resultName}>
+                    {u.displayName}
+                    {u.username ? (
+                      <Text style={{ color: "#6c63ff", fontSize: 12 }}>
+                        {" @"}
+                        {u.username}
+                      </Text>
+                    ) : null}
+                  </Text>
                   <Text style={styles.resultEmail}>{u.email}</Text>
                 </View>
                 <Text style={styles.chatArrow}>→</Text>
