@@ -676,16 +676,23 @@ body,
 }
 
 .msg-bubble {
-  max-width: min(100%, calc(50vw - 72px));
+  /* Shrinks to content, capped at 68% of the chat area like WhatsApp/Messenger */
+  display: block;
   width: fit-content;
+  max-width: 68%;
   min-width: 64px;
   padding: 10px 14px;
   border-radius: 18px;
   font-size: 14px;
   line-height: 1.5;
-  overflow-wrap: anywhere;
-  word-break: normal;
+  overflow-wrap: break-word;
+  word-break: break-word;
   position: relative;
+}
+
+/* Own messages sit on the right edge of their stack */
+.msg-row.own .msg-bubble {
+  margin-left: auto;
 }
 
 .msg-bubble.other {
